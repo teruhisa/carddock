@@ -1,0 +1,121 @@
+{
+  "feature": "card-import",
+  "plugin_version": "0.2.0",
+  "terminal": null,
+  "base_commit": null,
+  "branch": null,
+  "config": {
+    "sizing_source": "skipped"
+  },
+  "stages": {
+    "discovery": {
+      "status": "done",
+      "inputs": []
+    },
+    "prototype": {
+      "status": "done",
+      "inputs": [
+        {
+          "file": "03-prd.md",
+          "sha256": "d1bf3e2cb42f4fccb2197e08fa2001b42ac0688f6b14df0c451a61596fe9d3ae"
+        }
+      ]
+    },
+    "spec": {
+      "status": "done",
+      "inputs": [
+        {
+          "file": "03-prd.md",
+          "sha256": "d1bf3e2cb42f4fccb2197e08fa2001b42ac0688f6b14df0c451a61596fe9d3ae"
+        },
+        {
+          "file": "04-decision.md",
+          "sha256": "67f0585b200dcaa7774f332c78d06a200ed3c4f379db3b5f64af1d1d58f00abc"
+        },
+        {
+          "file": "mockup/index.html",
+          "sha256": "1bf947fd7e3875607c0886352e501954b237761c6a4cd412e821c35f8d2c539d"
+        }
+      ],
+      "outputs": [
+        {
+          "file": "docs/brainstorm/card-import/05-spec.md",
+          "sha256": "c2e47862d27d62e89c2674a85e931d31f9255884b6dc162b35c595ba6080a374"
+        },
+        {
+          "file": "Tests/CardImportCoreTests/AppFlowTests.swift",
+          "sha256": "c6c21258c431ebc09ec0e4a7f1d41218dc0cccef5807b312119b3154716e2ef8"
+        },
+        {
+          "file": "Tests/CardImportCoreTests/GooglePhotosTests.swift",
+          "sha256": "ec509e6d9e5ad05596c622a6c33c8821795420b9d443439429681c567e6b2976"
+        },
+        {
+          "file": "Tests/CardImportCoreTests/ImportEngineTests.swift",
+          "sha256": "c222f5697666eaec1bbe1cca586e6f7cb39d81ba6ad5f13dca742400abd16ee4"
+        },
+        {
+          "file": "Tests/CardImportCoreTests/ImportPlanTests.swift",
+          "sha256": "a1b523ff3b8bce3c46bd5ef6d6ef584a18922b5ebd5fba42905a2a9da9a05c18"
+        },
+        {
+          "file": "Tests/CardImportCoreTests/PersistenceTests.swift",
+          "sha256": "07eb626f6d9d91a79f6403ec91858b1cb4f15bd24ddf171bd9a55b2003a74596"
+        },
+        {
+          "file": "Tests/CardImportCoreTests/ScannerTests.swift",
+          "sha256": "86ca7e7b966ae9c6137c8aa390498bd9254b17067900e55facb8a2d2ef0523ef"
+        },
+        {
+          "file": "Tests/CardImportCoreTests/SelectionTests.swift",
+          "sha256": "01dbb0a71131122479152c39979ebd09551d87534869bcf7b8580d844c394732"
+        },
+        {
+          "file": "Tests/CardImportCoreTests/SessionModelTests.swift",
+          "sha256": "6dc4963e67657726a10095d3fc3c3f2fac4d3cb76bccd2c6380b7a69b49791df"
+        },
+        {
+          "file": "Tests/CardImportCoreTests/Support/Fixtures.swift",
+          "sha256": "4f6e60c1c0fbe97f465f4c17c55307c67d7a9604815bde9aca5043eb327b1ebb"
+        },
+        {
+          "file": "Tests/CardImportCoreTests/TimestampTests.swift",
+          "sha256": "45a25f5fe56154f391affe9e34b9ee1d297a15458883c62449cce28de1619348"
+        }
+      ]
+    },
+    "funding": {
+      "status": "done",
+      "inputs": [
+        {
+          "file": "01-idea.md",
+          "sha256": "df7e4c9974a49bffdd523d9ef614d97983f6cf15346315f764553cede8d961b3"
+        },
+        {
+          "file": "02-sizing.md",
+          "sha256": "1a647495ffd1c2c880e9d7d529269fba45f5e9543b8b1b2fdb69549a3c0587d2"
+        },
+        {
+          "file": "03-prd.md",
+          "sha256": "d1bf3e2cb42f4fccb2197e08fa2001b42ac0688f6b14df0c451a61596fe9d3ae"
+        },
+        {
+          "file": "05-spec.md",
+          "sha256": "c2e47862d27d62e89c2674a85e931d31f9255884b6dc162b35c595ba6080a374"
+        }
+      ]
+    },
+    "build": {
+      "status": "pending",
+      "inputs": []
+    },
+    "report": {
+      "status": "pending",
+      "inputs": []
+    }
+  },
+  "attempts": 0,
+  "max_attempts": 3,
+  "tests_stale": false,
+  "build_stale": false
+}

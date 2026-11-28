@@ -1,0 +1,733 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Card Import Prototype</title>
+<style>
+:root{
+  --desk1:#5b7fa8; --desk2:#c9a7c7;
+  --bar:rgba(246,246,248,.72); --barText:#1d1d1f;
+  --panel:rgba(250,250,252,.92); --panelSolid:#fafafc; --line:rgba(0,0,0,.1); --line2:rgba(0,0,0,.06);
+  --text:#1d1d1f; --muted:#6e6e73; --faint:#a1a1a6;
+  --accent:#0a72ef; --accentSoft:rgba(10,114,239,.12);
+  --ok:#1f9d55; --okSoft:rgba(31,157,85,.12); --warn:#c76a00; --warnSoft:rgba(255,149,0,.14);
+  --bad:#d70015; --badSoft:rgba(215,0,21,.1);
+  --field:#fff; --chip:rgba(0,0,0,.05);
+  --strip:#f2f2f5;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --desk1:#1f2d44; --desk2:#4a3350;
+    --bar:rgba(30,30,32,.7); --barText:#f5f5f7;
+    --panel:rgba(40,40,44,.92); --panelSolid:#2a2a2e; --line:rgba(255,255,255,.12); --line2:rgba(255,255,255,.07);
+    --text:#f5f5f7; --muted:#a1a1a6; --faint:#6e6e73;
+    --accent:#3d95ff; --accentSoft:rgba(61,149,255,.18);
+    --okSoft:rgba(31,157,85,.22); --warnSoft:rgba(255,149,0,.2); --badSoft:rgba(255,69,58,.18); --bad:#ff453a;
+    --field:#1c1c1e; --chip:rgba(255,255,255,.08); --strip:#161618;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:13px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;color:var(--text);background:var(--strip);}
+button{font:inherit;color:inherit}
+
+/* Scenario strip (outside the fake Mac) */
+.strip{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:var(--strip);border-bottom:1px solid var(--line)}
+.strip b{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-right:4px}
+.strip .sbtn{border:1px solid var(--line);background:var(--panelSolid);padding:5px 10px;border-radius:7px;cursor:pointer}
+.strip .sbtn:hover{border-color:var(--accent)}
+.strip label{display:flex;gap:6px;align-items:center;color:var(--muted)}
+.strip .timer{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--muted)}
+.strip .timer strong{color:var(--ok)}
+.strip .timer strong.slow{color:var(--bad)}
+
+/* Desktop */
+.desk{position:relative;height:calc(100vh - 50px);min-height:720px;background:linear-gradient(135deg,var(--desk1),var(--desk2));overflow:hidden}
+.menubar{height:26px;display:flex;align-items:center;gap:16px;padding:0 12px;background:var(--bar);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);color:var(--barText);font-size:13px}
+.menubar .apple{font-weight:700}
+.menubar .sp{flex:1}
+.mbicon{position:relative;display:flex;align-items:center;justify-content:center;width:28px;height:22px;border-radius:5px;cursor:pointer}
+.mbicon:hover,.mbicon.open{background:rgba(127,127,127,.25)}
+.mbicon svg{width:17px;height:17px}
+.mbicon .badge{position:absolute;top:1px;right:1px;width:8px;height:8px;border-radius:50%;background:#ff3b30;display:none}
+.mbicon.has .badge{display:block}
+.mbicon .ring{position:absolute;inset:3px;border-radius:50%;display:none}
+.mbicon.copying .ring{display:block;background:conic-gradient(var(--accent) var(--p,0%),transparent 0);mask:radial-gradient(circle,transparent 5px,#000 5.5px);-webkit-mask:radial-gradient(circle,transparent 5px,#000 5.5px)}
+.mbicon.copying svg{opacity:.35}
+
+.cardicon{position:absolute;right:24px;top:56px;width:80px;text-align:center;color:#fff;font-size:12px;text-shadow:0 1px 2px rgba(0,0,0,.5);display:none}
+.cardicon.show{display:block;animation:pop .3s}
+.cardicon .ic{width:52px;height:62px;margin:0 auto 4px;background:linear-gradient(#e9e9ee,#c8c8cf);border-radius:4px 14px 4px 4px;box-shadow:0 2px 6px rgba(0,0,0,.35);position:relative}
+.cardicon .ic:after{content:"";position:absolute;left:8px;right:8px;top:8px;height:16px;background:repeating-linear-gradient(90deg,#d2a84a 0 4px,transparent 4px 7px)}
+@keyframes pop{from{transform:scale(.6);opacity:0}}
+
+.hint{position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);color:rgba(255,255,255,.85);text-align:center;font-size:15px;text-shadow:0 1px 3px rgba(0,0,0,.4)}
+.hint small{display:block;opacity:.8;font-size:12px;margin-top:4px}
+
+/* Panel */
+.panel{position:absolute;top:30px;right:150px;width:560px;max-height:calc(100% - 44px);display:none;flex-direction:column;background:var(--panel);backdrop-filter:blur(30px);-webkit-backdrop-filter:blur(30px);border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.35);overflow:hidden}
+.panel.show{display:flex;animation:drop .18s ease-out}
+@keyframes drop{from{transform:translateY(-6px);opacity:0}}
+.phead{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line2)}
+.phead .brand{font-weight:700;font-size:11px;letter-spacing:.05em;padding:3px 7px;border-radius:5px;background:var(--text);color:var(--panelSolid)}
+.phead .vol{font-weight:600}
+.phead .sub{color:var(--muted);font-size:12px}
+.phead .sp{flex:1}
+.iconbtn{border:none;background:transparent;width:26px;height:26px;border-radius:6px;cursor:pointer;color:var(--muted);display:flex;align-items:center;justify-content:center}
+.iconbtn:hover{background:var(--chip);color:var(--text)}
+.pbody{overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:12px}
+.pfoot{border-top:1px solid var(--line2);padding:12px 14px;display:flex;flex-direction:column;gap:10px;background:var(--panel)}
+
+.seg{display:flex;background:var(--chip);border-radius:8px;padding:2px}
+.seg button{flex:1;border:none;background:transparent;padding:5px 6px;border-radius:6px;cursor:pointer;font-size:12px;color:var(--muted);white-space:nowrap}
+.seg button.on{background:var(--panelSolid);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.15);font-weight:600}
+.seg.small button{flex:none;padding:3px 9px}
+
+.summary{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;background:var(--accentSoft)}
+.summary .big{font-size:15px;font-weight:650}
+.summary .meta{color:var(--muted);font-size:12px}
+.summary .sp{flex:1}
+.note{font-size:12px;color:var(--muted)}
+.row{display:flex;align-items:center;gap:8px}
+.row .sp{flex:1}
+.gapctl{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.gapctl input[type=range]{width:110px}
+.dates{display:flex;gap:6px;align-items:center;font-size:12px}
+.dates input{font:inherit;border:1px solid var(--line);background:var(--field);color:var(--text);border-radius:6px;padding:3px 6px}
+
+.day{display:flex;flex-direction:column;gap:6px}
+.dayh{display:flex;align-items:center;gap:8px;font-size:12px}
+.dayh .dname{font-weight:600}
+.dayh .dmeta{color:var(--muted)}
+.dayh .sp{flex:1}
+.dayh .tog{border:none;background:none;color:var(--accent);cursor:pointer;font-size:12px;padding:0}
+.day.outside{opacity:.45}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:4px}
+.th{position:relative;aspect-ratio:1;border-radius:5px;cursor:pointer;overflow:hidden;outline:2px solid transparent;outline-offset:-2px}
+.th .vb{position:absolute;left:3px;bottom:3px;font-size:9px;font-weight:600;color:#fff;background:rgba(0,0,0,.55);padding:1px 4px;border-radius:3px}
+.th .ck{position:absolute;right:3px;top:3px;width:15px;height:15px;border-radius:50%;border:1.5px solid rgba(255,255,255,.9);background:rgba(0,0,0,.2)}
+.th.sel{outline-color:var(--accent)}
+.th.sel .ck{background:var(--accent);border-color:#fff}
+.th.sel .ck:after{content:"";position:absolute;left:4px;top:1.5px;width:4px;height:7px;border:solid #fff;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.th:not(.sel){filter:saturate(.35) brightness(.85)}
+.th .dup{position:absolute;inset:auto 0 0 0;font-size:8.5px;text-align:center;background:rgba(0,0,0,.6);color:#fff;padding:1px}
+.th.hide{display:none}
+
+.card{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:var(--panelSolid)}
+.card h4{margin:0;font-size:12.5px;display:flex;align-items:center;gap:8px}
+.card h4 .sp{flex:1}
+.tzsug{display:flex;gap:8px;align-items:center;padding:7px 9px;border-radius:7px;background:var(--warnSoft);font-size:12px}
+.tzsug button{margin-left:auto}
+.stepper{display:flex;align-items:center;gap:6px}
+.stepper button{width:24px;height:22px;border:1px solid var(--line);background:var(--field);border-radius:5px;cursor:pointer}
+.stepper .val{min-width:62px;text-align:center;font-variant-numeric:tabular-nums;font-weight:600}
+.prev{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:12px;font-variant-numeric:tabular-nums}
+.prev span:nth-child(odd){color:var(--muted)}
+.prev .after{color:var(--accent);font-weight:600}
+
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{font-size:11.5px;color:var(--muted);font-weight:600}
+.field input[type=text]{font:inherit;font-size:14px;border:1px solid var(--line);background:var(--field);color:var(--text);border-radius:7px;padding:6px 9px;outline:none}
+.field input[type=text]:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accentSoft)}
+.field input.err{border-color:var(--bad);box-shadow:0 0 0 3px var(--badSoft)}
+.dest{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--field);border-radius:7px;padding:5px 8px;cursor:pointer;position:relative}
+.dest .dname{font-weight:600}
+.dest .dfree{color:var(--muted);font-size:12px;margin-left:auto}
+.menu{position:absolute;left:0;right:0;top:calc(100% + 4px);background:var(--panelSolid);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:4px;display:none;z-index:5}
+.menu.show{display:block}
+.menu div{padding:5px 8px;border-radius:5px;display:flex;gap:8px}
+.menu div:hover{background:var(--accent);color:#fff}
+.menu div span{margin-left:auto;opacity:.7;font-size:12px}
+.menu hr{border:none;border-top:1px solid var(--line);margin:4px 2px}
+.tree{font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);background:var(--chip);border-radius:7px;padding:6px 9px;white-space:pre;overflow-x:auto}
+.tree b{color:var(--text);font-weight:600}
+
+.space{display:flex;flex-direction:column;gap:4px;font-size:12px}
+.space .bar{height:6px;border-radius:3px;background:var(--chip);overflow:hidden;display:flex}
+.space .bar i{display:block;height:100%}
+.space.ok .need{background:var(--ok)} .space.bad .need{background:var(--bad)}
+.space .used{background:var(--faint)}
+.alert{display:flex;gap:8px;padding:8px 10px;border-radius:8px;background:var(--badSoft);color:var(--bad);font-size:12px;align-items:flex-start}
+.alert b{display:block}
+.opts{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px}
+.opts label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.opts .danger{color:var(--bad)}
+.btn{border:1px solid var(--line);background:var(--panelSolid);padding:6px 14px;border-radius:7px;cursor:pointer;font-weight:500}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn.primary:disabled{opacity:.4;cursor:not-allowed}
+.btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.btn.small{padding:3px 9px;font-size:12px}
+.kbd{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-left:4px}
+
+/* progress / done */
+.prog{display:flex;flex-direction:column;gap:12px;padding:18px 16px}
+.pbar{height:8px;border-radius:4px;background:var(--chip);overflow:hidden}
+.pbar i{display:block;height:100%;background:var(--accent);width:0;transition:width .2s}
+.stat{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.steps{display:flex;flex-direction:column;gap:6px;font-size:12.5px}
+.steps div{display:flex;gap:8px;align-items:center;color:var(--muted)}
+.steps div.on{color:var(--text);font-weight:600}
+.steps div.done{color:var(--ok)}
+.steps .dot{width:8px;height:8px;border-radius:50%;background:currentColor;opacity:.7}
+.donebox{text-align:center;padding:22px 16px;display:flex;flex-direction:column;gap:10px;align-items:center}
+.donebox .chk{width:44px;height:44px;border-radius:50%;background:var(--okSoft);color:var(--ok);display:flex;align-items:center;justify-content:center;font-size:24px}
+
+/* modal */
+.modalbg{position:absolute;inset:0;background:rgba(0,0,0,.25);display:none;align-items:center;justify-content:center;z-index:20}
+.modalbg.show{display:flex}
+.modal{width:320px;background:var(--panelSolid);border-radius:12px;padding:18px;box-shadow:0 20px 50px rgba(0,0,0,.4);text-align:center;display:flex;flex-direction:column;gap:10px}
+.modal h3{margin:0;font-size:14px}
+.modal p{margin:0;font-size:12px;color:var(--muted)}
+.modal .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
+
+.th .sc{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:22px;opacity:.9;pointer-events:none}
+
+/* time sheet */
+.modal.sheet{width:520px;max-width:calc(100% - 24px);text-align:left;gap:12px;max-height:calc(100% - 40px);overflow:auto}
+.refwrap{display:flex;gap:12px;align-items:stretch}
+.refimg{position:relative;width:180px;aspect-ratio:3/2;border-radius:8px;flex:none;overflow:hidden;box-shadow:inset 0 0 0 1px var(--line)}
+.refimg .sc{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:54px}
+.refimg .lbl{position:absolute;left:6px;top:6px;font-size:10px;font-weight:700;letter-spacing:.04em;color:#fff;background:rgba(0,0,0,.55);padding:2px 6px;border-radius:4px}
+.refnav{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.refnav button{width:24px;height:22px;border:1px solid var(--line);background:var(--field);border-radius:5px;cursor:pointer}
+.anchor{border:1px dashed var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.anchor.set{border-style:solid;border-color:var(--ok);background:var(--okSoft)}
+.anchor h4{margin:0;font-size:12.5px;display:flex;gap:8px;align-items:center}
+.gicon{width:16px;height:16px;border-radius:4px;background:conic-gradient(#ea4335 0 25%,#fbbc04 0 50%,#34a853 0 75%,#4285f4 0);flex:none}
+.pair{display:flex;align-items:center;gap:10px}
+.pair .refimg{width:120px}
+.pair .refimg .sc{font-size:36px}
+.pair .eq{font-size:12px;font-variant-numeric:tabular-nums;display:flex;flex-direction:column;gap:2px}
+.pair .eq b{font-size:15px;color:var(--ok)}
+.stepper.wide button{width:auto;padding:0 7px;font-size:11.5px}
+.picker{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.picker .ph{position:relative;aspect-ratio:3/4;border-radius:6px;cursor:pointer;overflow:hidden;outline:2px solid transparent;outline-offset:-2px}
+.picker .ph:hover{outline-color:var(--accent)}
+.picker .ph .sc{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:30px}
+.picker .ph .tm{position:absolute;left:0;right:0;bottom:0;font-size:10px;color:#fff;background:rgba(0,0,0,.55);padding:2px 4px;font-variant-numeric:tabular-nums}
+.gbar{display:flex;align-items:center;gap:8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.gbar .q{flex:1;font-size:12px;color:var(--muted);background:var(--chip);border-radius:14px;padding:4px 10px}
+
+/* notification */
+.notif{position:absolute;right:12px;top:34px;width:340px;background:var(--panel);backdrop-filter:blur(30px);-webkit-backdrop-filter:blur(30px);border:1px solid var(--line);border-radius:14px;padding:10px 12px;box-shadow:0 10px 30px rgba(0,0,0,.3);display:none;gap:10px;z-index:30}
+.notif.show{display:flex;animation:slide .3s ease-out}
+@keyframes slide{from{transform:translateX(30px);opacity:0}}
+.notif .ap{width:32px;height:32px;border-radius:8px;background:var(--accent);display:flex;align-items:center;justify-content:center;color:#fff;flex:none}
+.notif .t{font-weight:600;font-size:12.5px}
+.notif .b{font-size:12px;color:var(--muted)}
+.notif .act{margin-top:6px}
+
+/* settings */
+.set{display:flex;flex-direction:column;gap:14px}
+.set h5{margin:0 0 6px;font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.brands{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.brands label{display:flex;gap:7px;align-items:center;padding:6px 8px;border:1px solid var(--line);border-radius:7px;cursor:pointer;background:var(--panelSolid)}
+.brands label small{margin-left:auto;color:var(--faint);font-size:11px}
+.set .line{display:flex;align-items:center;gap:8px;padding:4px 0}
+.set .line .sp{flex:1}
+
+@media (max-width:760px){
+  .panel{right:8px;left:8px;width:auto}
+  .menubar .hidesm{display:none}
+}
+</style>
+</head>
+<body>
+
+<div class="strip" role="toolbar" aria-label="Prototype scenario controls">
+  <b>Prototype</b>
+  <button class="sbtn" data-card="sony">Insert Sony card</button>
+  <button class="sbtn" data-card="dji">Insert DJI card</button>
+  <button class="sbtn" data-card="gopro">Insert new GoPro card</button>
+  <label><input type="checkbox" id="lowDisk"> Low disk space</label>
+  <span class="timer" id="timer">Mount → copy started: <strong>–</strong> <span style="opacity:.7">(goal &lt; 30s)</span></span>
+</div>
+
+<div class="desk" id="desk">
+  <div class="menubar">
+    <span class="apple"></span><span style="font-weight:600">Finder</span><span class="hidesm">File</span><span class="hidesm">Edit</span><span class="hidesm">View</span>
+    <span class="sp"></span>
+    <div class="mbicon" id="mbicon" title="Card Import">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M9 3v4M12 3v4M15 3v4"/><path d="M12.5 11v6m-2.5-2.5 2.5 2.5 2.5-2.5"/></svg>
+      <span class="badge"></span><span class="ring"></span>
+    </div>
+    <span class="hidesm">􀙇</span><span class="hidesm">100%</span><span id="clock">Fri 27 Nov 9:41</span>
+  </div>
+
+  <div class="cardicon" id="cardicon"><div class="ic"></div><span id="cardlabel">Untitled</span></div>
+  <div class="hint" id="hint">Insert a card using the buttons above<small>The menu bar app is idle until a camera card is mounted</small></div>
+
+  <div class="panel" id="panel" role="dialog" aria-label="Card Import"></div>
+
+  <div class="notif" id="notif">
+    <div class="ap"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h9l4 4v14H6z"/></svg></div>
+    <div style="flex:1"><div class="t" id="nt"></div><div class="b" id="nb"></div><div class="act"><button class="btn small" id="nshow">Show in Finder</button></div></div>
+  </div>
+
+  <div class="modalbg" id="modalbg"><div class="modal" id="modal"></div></div>
+</div>
+
+<script>
+/* ---------- persisted prefs (prototype only) ---------- */
+const store = {
+  get(k,d){try{const v=localStorage.getItem('ci.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},
+  set(k,v){try{localStorage.setItem('ci.'+k,JSON.stringify(v))}catch(e){}}
+};
+const DESTS = [
+  {id:'ssd', name:'Photos SSD', path:'/Volumes/Photos SSD/Imports', free:1240},
+  {id:'hd',  name:'Macintosh HD', path:'~/Pictures/Imports', free:180},
+  {id:'nas', name:'Archive RAID', path:'/Volumes/Archive/Footage', free:6100},
+];
+const BRANDS = [
+  {id:'sony',name:'Sony',hint:'PRIVATE/M4ROOT'},{id:'dji',name:'DJI',hint:'DCIM/DJI_001'},
+  {id:'gopro',name:'GoPro',hint:'DCIM/100GOPRO'},{id:'insta',name:'Insta360',hint:'DCIM/Camera01'},
+  {id:'canon',name:'Canon',hint:'DCIM/100CANON'},{id:'nikon',name:'Nikon',hint:'DCIM/100NIKON'},
+  {id:'fuji',name:'Fujifilm',hint:'DCIM/100_FUJI'},{id:'generic',name:'Other (DCIM)',hint:'DCIM/*'},
+];
+let prefs = {
+  dest: store.get('dest','ssd'),
+  brands: store.get('brands',{sony:true,dji:true,gopro:false,insta:false,canon:false,nikon:false,fuji:false,generic:true}),
+  gap: store.get('gap',48),
+  autoOpen: store.get('autoOpen',true),
+  login: store.get('login',true),
+  eject: store.get('eject',true),
+  gphotos: store.get('gphotos',null), // connected account label, or null
+};
+const SCENES=['⛩️','🗻','🍜','🏯','🌸','🚄','🦌','🎋','🌊','🍣','🏙️','♨️'];
+function savePrefs(){for(const k in prefs)store.set(k,prefs[k])}
+
+/* ---------- fake cards ---------- */
+function rng(seed){return()=>{seed=(seed*16807)%2147483647;return(seed-1)/2147483646}}
+function mkDay(list,r,date,n,brand,hue,vidRatio){
+  const [y,m,d]=date;
+  let t=new Date(y,m-1,d,7+Math.floor(r()*3),Math.floor(r()*60)).getTime();
+  for(let i=0;i<n;i++){
+    t+= (2+r()*35)*60000;
+    const isV=r()<vidRatio;
+    list.push({ts:t,type:isV?'video':'photo',size:isV?(0.6+r()*3.8):(brand==='sony'?0.025:0.012),
+      dur:isV?Math.round(8+r()*170):0,hue:hue+Math.round(r()*30-15),light:35+Math.round(r()*30),brand,scene:SCENES[Math.floor(r()*SCENES.length)]});
+  }
+}
+function name(f,i,brand){
+  const n=String(1000+i).padStart(4,'0');
+  if(brand==='sony')return f.type==='video'?`C${n}.MP4`:`DSC0${n}.ARW`;
+  if(brand==='dji')return f.type==='video'?`DJI_${n}.MP4`:`DJI_${n}.DNG`;
+  return f.type==='video'?`GX01${n}.MP4`:`GOPR${n}.JPG`;
+}
+function buildCard(kind){
+  const r=rng(kind==='sony'?7:kind==='dji'?99:31), f=[];
+  if(kind==='sony'){
+    mkDay(f,r,[2026,10,3],14,'sony',30,.2); mkDay(f,r,[2026,10,4],9,'sony',40,.2);
+    [[11,14,22],[11,15,30],[11,16,26],[11,17,34],[11,18,20],[11,19,28],[11,20,18]].forEach(([m,d,n],i)=>mkDay(f,r,[2026,m,d],n,'sony',190+i*22,.18));
+  } else if(kind==='dji'){
+    mkDay(f,r,[2026,9,21],12,'dji',100,.6);
+    [[11,15,14],[11,16,10],[11,18,16],[11,19,9]].forEach(([m,d,n],i)=>mkDay(f,r,[2026,m,d],n,'dji',170+i*25,.65));
+  } else {
+    mkDay(f,r,[2026,8,9],10,'gopro',200,.7);
+    mkDay(f,r,[2026,11,25],26,'gopro',15,.7);
+  }
+  f.sort((a,b)=>a.ts-b.ts); f.forEach((x,i)=>{x.id=i;x.name=name(x,i,x.brand)});
+  const meta={
+    sony:{brand:'SONY',bid:'sony',vol:'Untitled',model:'α7 IV',cap:'128 GB',last:new Date(2026,10,17,12,0).getTime(),lastName:'Kyoto Day 3',camTz:-8,lastMode:'since'},
+    dji:{brand:'DJI',bid:'dji',vol:'DJI_AIR3',model:'Air 3',cap:'256 GB',last:new Date(2026,9,1).getTime(),lastName:'',camTz:9,lastMode:'smart'},
+    gopro:{brand:'GOPRO',bid:'gopro',vol:'GOPRO',model:'HERO13',cap:'64 GB',last:null,lastName:'',camTz:9,lastMode:'smart'},
+  }[kind];
+  return {kind,files:f,...meta};
+}
+
+/* ---------- state ---------- */
+let S=null; // session
+const $=s=>document.querySelector(s);
+const panel=$('#panel'), mb=$('#mbicon');
+const fmtGB=g=>g>=100?g.toFixed(0)+' GB':g>=1?g.toFixed(1)+' GB':(g*1000).toFixed(0)+' MB';
+const DAYF=new Intl.DateTimeFormat('en-US',{weekday:'short',month:'short',day:'numeric'});
+const MD=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric'});
+const TF=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+const iso=t=>{const d=new Date(t);return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+const dayKey=t=>iso(t);
+
+function insert(kind){
+  if(S&&S.phase==='copying')return;
+  const card=buildCard(kind);
+  if(!prefs.brands[card.bid]&&!prefs.brands.generic){alert(`${card.brand} is turned off in Settings, so this card is ignored.`);return}
+  S={card,mode:card.lastMode,filter:'both',sel:new Set(),offset:0,offsetApplied:false,showTz:false,
+     event:'',deleteAfter:false,phase:'review',view:'main',mountAt:performance.now(),from:null,to:null,touched:false};
+  const lastDay=card.last&&(Date.now()-card.last)<0; // demo: prefill only if within 24h (never in this demo)
+  S.event='';
+  $('#cardicon').classList.add('show'); $('#cardlabel').textContent=card.vol; $('#hint').style.display='none';
+  mb.classList.add('has');
+  $('#timer').innerHTML='Mount → copy started: <strong>timing…</strong> <span style="opacity:.7">(goal &lt; 30s)</span>';
+  applyMode();
+  if(prefs.autoOpen) openPanel(); else render();
+}
+
+/* selection logic */
+function clusterStart(files,gapH){
+  if(!files.length)return 0;
+  let i=files.length-1;
+  while(i>0 && files[i].ts-files[i-1].ts <= gapH*3600000) i--;
+  return files[i].ts;
+}
+function imported(f){return S.card.last && f.ts<=S.card.last}
+function inRange(f){
+  const c=S.card;
+  if(S.mode==='since') return c.last? f.ts>c.last : f.ts>=clusterStart(c.files,prefs.gap);
+  if(S.mode==='smart') return f.ts>=clusterStart(c.files,prefs.gap);
+  if(S.mode==='range'){const a=new Date(S.from+'T00:00').getTime(),b=new Date(S.to+'T23:59').getTime();return f.ts>=a&&f.ts<=b}
+  return true;
+}
+function applyMode(){
+  const c=S.card;
+  if(S.mode==='range'&&!S.from){const s=clusterStart(c.files,prefs.gap);S.from=iso(s);S.to=iso(c.files[c.files.length-1].ts)}
+  S.sel=new Set(c.files.filter(f=>inRange(f)&&!(S.mode==='all'&&imported(f))).map(f=>f.id));
+  render();
+}
+function visible(f){return S.filter==='both'||f.type===S.filter}
+function selFiles(){return S.card.files.filter(f=>S.sel.has(f.id)&&visible(f))}
+
+/* ---------- render ---------- */
+function openPanel(){panel.classList.add('show');mb.classList.add('open');render();setTimeout(()=>{const e=$('#ev');if(e&&!S.event)e.focus()},50)}
+function closePanel(){panel.classList.remove('show');mb.classList.remove('open');$('.menu.show')?.classList.remove('show')}
+mb.onclick=()=>panel.classList.contains('show')?closePanel():openPanel();
+
+function head(){
+  const c=S?S.card:null;
+  return `<div class="phead">
+    ${c?`<span class="brand">${c.brand}</span><div><div class="vol">${c.vol}</div><div class="sub">${c.model} · ${c.cap} · ${c.files.length} files${c.last?` · last import ${MD.format(c.last)}`:' · first import'}</div></div>`
+       :`<div><div class="vol">Card Import</div><div class="sub">Waiting for a camera card…</div></div>`}
+    <span class="sp"></span>
+    <button class="iconbtn" id="gear" title="Settings">⚙︎</button>
+    ${c&&S.phase!=='copying'?`<button class="iconbtn" id="ejectNow" title="Eject card">⏏︎</button>`:''}
+  </div>`;
+}
+
+function render(){
+  if(!S){panel.innerHTML=head()+`<div class="pbody"><p class="note">No card mounted. Insert an SD card and this panel opens automatically.</p></div>`;wireCommon();return}
+  if(S.view==='settings')return renderSettings();
+  if(S.phase==='copying')return renderCopy();
+  if(S.phase==='done')return renderDone();
+  const c=S.card, files=c.files;
+  const sel=selFiles(), photos=sel.filter(f=>f.type==='photo'), vids=sel.filter(f=>f.type==='video');
+  const gb=sel.reduce((a,f)=>a+f.size,0);
+  const off=S.offsetApplied?S.offset:0;
+  const minTs=sel.length?Math.min(...sel.map(f=>f.ts))+(photos.length?off*3600000:0):null;
+  const maxTs=sel.length?Math.max(...sel.map(f=>f.ts)):null;
+  const days=sel.length?Math.round((maxTs-Math.min(...sel.map(f=>f.ts)))/864e5)+1:0;
+  const dest=DESTS.find(d=>d.id===prefs.dest);
+  const free=$('#lowDisk').checked?Math.max(4,Math.round(gb*0.6)):dest.free;
+  const need=gb*1.02, ok=need<=free;
+  const evName=S.event.trim();
+  const folder=`${minTs?iso(minTs):'YYYY-MM-DD'} ${evName||'Event name'}`;
+
+  const modeNote={
+    since:c.last?`Everything shot after your last import from this card (${TF.format(c.last)}).`:`This card has never been imported, so this falls back to Smart cluster.`,
+    smart:`Starts at the newest file and walks back until there's a gap longer than ${prefs.gap} h between shots.`,
+    range:`Pick any capture-date range.`,
+    all:`Everything on the card. Files already imported are deselected.`
+  }[S.mode];
+
+  // group by day
+  const groups=[];let cur=null;
+  [...files].reverse().forEach(f=>{const k=dayKey(f.ts);if(!cur||cur.k!==k){cur={k,ts:f.ts,files:[]};groups.push(cur)}cur.files.push(f)});
+
+  const tzSuggest=photos.length && c.camTz!==9;
+  panel.innerHTML=head()+`
+  <div class="pbody" id="pbody">
+    <div class="seg" id="modes">
+      ${[['since','Since last import'],['smart','Smart cluster'],['range','Date range'],['all','All']].map(([k,l])=>`<button data-m="${k}" class="${S.mode===k?'on':''}">${l}</button>`).join('')}
+    </div>
+    <div class="row"><span class="note">${modeNote}</span><span class="sp"></span>
+      ${S.mode==='smart'||(S.mode==='since'&&!c.last)?`<span class="gapctl">Gap <input type="range" id="gap" min="6" max="168" step="6" value="${prefs.gap}"><span>${prefs.gap} h</span></span>`:''}
+      ${S.mode==='range'?`<span class="dates"><input type="date" id="from" value="${S.from}"> – <input type="date" id="to" value="${S.to}"></span>`:''}
+    </div>
+    <div class="summary">
+      <div><div class="big">${sel.length?`${MD.format(Math.min(...sel.map(f=>f.ts)))}${days>1?' – '+MD.format(maxTs):''} · ${days} day${days>1?'s':''}`:'Nothing selected'}</div>
+      <div class="meta">${photos.length} photos · ${vids.length} videos · ${fmtGB(gb)}</div></div>
+      <span class="sp"></span>
+      <div class="seg small" id="filt">${[['both','All'],['photo','Photos'],['video','Videos']].map(([k,l])=>`<button data-f="${k}" class="${S.filter===k?'on':''}">${l}</button>`).join('')}</div>
+    </div>
+    ${groups.map(g=>{
+      const gs=g.files.filter(f=>S.sel.has(f.id)).length, inr=g.files.some(inRange);
+      const vis=g.files.filter(visible); if(!vis.length)return'';
+      return `<div class="day ${!gs&&!inr?'outside':''}" data-k="${g.k}">
+        <div class="dayh"><span class="dname">${DAYF.format(g.ts)}</span><span class="dmeta">${gs}/${g.files.length} selected</span><span class="sp"></span>
+        <button class="tog" data-day="${g.k}">${gs===g.files.length?'Deselect day':'Select day'}</button></div>
+        <div class="grid">${vis.map(f=>`<div class="th ${S.sel.has(f.id)?'sel':''}" data-id="${f.id}" title="${f.name} · ${TF.format(f.ts)}"
+          style="${bg(f)}"><span class="sc">${f.scene}</span>
+          ${f.type==='video'?`<span class="vb">▶ ${Math.floor(f.dur/60)}:${String(f.dur%60).padStart(2,'0')}</span>`:''}
+          <span class="ck"></span>${imported(f)?'<span class="dup">Imported</span>':''}</div>`).join('')}</div>
+      </div>`}).join('')}
+  </div>
+  <div class="pfoot">
+    ${photos.length?`<div class="card">
+      <h4>Adjust photo time ${S.offsetApplied&&S.offset?`<span style="color:var(--accent);font-weight:600">${fmtOff(S.offset)}</span>${S.anchor?'<span class="note">· anchored to phone photo</span>':''}`:'<span style="color:var(--muted);font-weight:400">off</span>'}<span class="sp"></span><button class="btn small" id="tzToggle">Adjust…</button></h4>
+      ${tzSuggest&&!S.offsetApplied?`<div class="tzsug">⚠︎ The camera clock is on UTC${fmtOff(c.camTz)}, but this Mac is on UTC+09:00 (Tokyo).<button class="btn small" id="tzUse">Use ${fmtOff(9-c.camTz)}</button></div>`:''}
+    </div>`:''}
+    <div class="row" style="gap:10px;align-items:flex-start">
+      <div class="field" style="flex:1"><label for="ev">Event name</label><input type="text" id="ev" placeholder="e.g. Hokkaido Trip" value="${esc(S.event)}" autocomplete="off"></div>
+      <div class="field" style="flex:1"><label>Destination <span style="font-weight:400">(remembered)</span></label>
+        <div class="dest" id="dest"><span>🗂</span><span class="dname">${dest.name}</span><span class="dfree">${fmtGB(free)} free</span>
+          <div class="menu" id="destmenu">${DESTS.map(d=>`<div data-d="${d.id}">${d.id===prefs.dest?'✓ ':''}${d.name}<span>${fmtGB(d.free)}</span></div>`).join('')}<hr><div data-d="choose">Choose folder…</div></div>
+        </div></div>
+    </div>
+    <div class="tree">${esc(dest.path)}/
+└─ <b>${esc(folder)}</b>/
+   ├─ Photos/  <span>${photos.length} files</span>
+   └─ Videos/  <span>${vids.length} files${vids.length?' + sidecars':''}</span></div>
+    <div class="space ${ok?'ok':'bad'}">
+      <div class="row"><span>${ok?'✓ Enough space':'✕ Not enough space'} on ${dest.name}</span><span class="sp"></span><span class="note">needs ${fmtGB(need)} of ${fmtGB(free)} free</span></div>
+      <div class="bar"><i class="need" style="width:${Math.min(100,need/free*100)}%"></i></div>
+    </div>
+    ${ok?'':`<div class="alert">⛔︎<div><b>Import blocked. You need ${fmtGB(need-free)} more on ${dest.name}.</b>Choose another destination or deselect some files. Nothing has been copied.</div></div>`}
+    <div class="row">
+      <div class="opts">
+        <label><input type="checkbox" id="optEject" ${prefs.eject?'checked':''}> Eject card when done</label>
+        <label class="${S.deleteAfter?'danger':''}"><input type="checkbox" id="optDel" ${S.deleteAfter?'checked':''}> Delete from card after import</label>
+      </div>
+      <span class="sp"></span>
+      <button class="btn primary" id="go" ${(!sel.length||!ok)?'disabled':''}>Import ${sel.length||''}<span class="kbd" style="color:#fff;border-color:rgba(255,255,255,.4)">↩</span></button>
+    </div>
+  </div>`;
+  wire();
+}
+function fmtOff(h){const s=h<0?'−':'+';h=Math.abs(h);return`${s}${String(Math.floor(h)).padStart(2,'0')}:${String(Math.round((h%1)*60)).padStart(2,'0')}`}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+
+function wireCommon(){
+  $('#gear')&&($('#gear').onclick=()=>{if(!S){S={view:'settings',phase:'none',card:null}}else S.view=S.view==='settings'?'main':'settings';render()});
+  $('#ejectNow')&&($('#ejectNow').onclick=()=>eject('Card ejected. You can remove it now.'));
+}
+function wire(){
+  wireCommon();
+  const sc=$('#pbody'); const top=S._scroll||0; sc.scrollTop=top; sc.onscroll=()=>S._scroll=sc.scrollTop;
+  document.querySelectorAll('#modes button').forEach(b=>b.onclick=()=>{S.mode=b.dataset.m;S._scroll=0;applyMode()});
+  document.querySelectorAll('#filt button').forEach(b=>b.onclick=()=>{S.filter=b.dataset.f;render()});
+  const g=$('#gap'); if(g){g.oninput=()=>{prefs.gap=+g.value;g.nextElementSibling.textContent=g.value+' h'};g.onchange=()=>{savePrefs();applyMode()}}
+  $('#from')&&($('#from').onchange=e=>{S.from=e.target.value;applyMode()});
+  $('#to')&&($('#to').onchange=e=>{S.to=e.target.value;applyMode()});
+  document.querySelectorAll('.th').forEach(t=>t.onclick=()=>{const id=+t.dataset.id;S.sel.has(id)?S.sel.delete(id):S.sel.add(id);render()});
+  document.querySelectorAll('.tog').forEach(b=>b.onclick=()=>{const fs=S.card.files.filter(f=>dayKey(f.ts)===b.dataset.day);const all=fs.every(f=>S.sel.has(f.id));fs.forEach(f=>all?S.sel.delete(f.id):S.sel.add(f.id));render()});
+  $('#tzToggle')&&($('#tzToggle').onclick=openTz);
+  $('#tzUse')&&($('#tzUse').onclick=()=>{S.offset=9-S.card.camTz;S.offsetApplied=true;S.anchor=null;render()});
+  const ev=$('#ev'); ev.oninput=()=>{S.event=ev.value;const pos=ev.selectionStart;render();const n=$('#ev');n.focus();n.setSelectionRange(pos,pos)};
+  ev.onkeydown=e=>{if(e.key==='Enter')startImport()};
+  $('#dest').onclick=e=>{const m=$('#destmenu');if(e.target.closest('[data-d]')){const d=e.target.closest('[data-d]').dataset.d;if(d!=='choose'){prefs.dest=d;savePrefs()}else alert('Opens the standard macOS folder picker. The folder you choose becomes the new default.');render();return}m.classList.toggle('show')};
+  $('#optEject').onchange=e=>{prefs.eject=e.target.checked;savePrefs()};
+  $('#optDel').onchange=e=>{if(e.target.checked){e.target.checked=false;confirmDelete()}else{S.deleteAfter=false;render()}};
+  $('#go').onclick=startImport;
+}
+
+function confirmDelete(){
+  const n=selFiles().length;
+  modal(`<h3>Delete ${n} files from the card after import?</h3><p>Files are deleted only after their copy is verified by checksum. This applies to this import only and can't be undone.</p>
+  <div class="btns"><button class="btn" id="mc">Cancel</button><button class="btn danger" id="mo">Delete after import</button></div>`,
+  ()=>{$('#mc').onclick=closeModal;$('#mo').onclick=()=>{S.deleteAfter=true;closeModal();render()}});
+}
+function modal(html,wireFn,cls){const m=$('#modal');m.className='modal'+(cls?' '+cls:'');m.innerHTML=html;$('#modalbg').classList.add('show');wireFn()}
+function bg(f){return `background:linear-gradient(150deg,hsl(${f.hue} 45% ${f.light+18}%),hsl(${f.hue+25} 50% ${f.light-8}%))`}
+
+/* ---------- time adjust sheet ---------- */
+let T=null;
+function openTz(){
+  const photos=selFiles().filter(f=>f.type==='photo'); if(!photos.length)return;
+  const sug=9-S.card.camTz;
+  T={photos,ref:0,offset:S.offsetApplied?S.offset:sug,anchor:S.anchor||null,sug};
+  if(T.anchor){const i=photos.findIndex(p=>p.id===T.anchor.camId);if(i>=0)T.ref=i}
+  renderTz();
+}
+function renderTz(){
+  const p=T.photos[T.ref], c=S.card;
+  const a=T.anchor;
+  const anchorBox = a ? `
+    <div class="anchor set">
+      <h4><span class="gicon"></span>Anchored to a phone photo<span class="sp" style="flex:1"></span><button class="btn small" id="aChange">Change</button><button class="btn small" id="aRemove">Remove</button></h4>
+      <div class="pair">
+        <div class="refimg" style="${bg(T.photos.find(x=>x.id===a.camId)||p)}"><span class="lbl">CAMERA</span><span class="sc">${(T.photos.find(x=>x.id===a.camId)||p).scene}</span></div>
+        <span style="font-size:18px;color:var(--muted)">↔</span>
+        <div class="refimg" style="${bg(a)}"><span class="lbl">PHONE</span><span class="sc">${a.scene}</span></div>
+        <div class="eq"><span class="note">Camera ${TF.format(a.camTs)}</span><span class="note">Phone&nbsp; ${TF.format(a.phoneTs)}</span><b>= ${fmtOff(a.off)}</b></div>
+      </div>
+    </div>`
+  : prefs.gphotos ? `
+    <div class="anchor">
+      <h4><span class="gicon"></span>Match with a phone photo</h4>
+      <div class="note">Pick a phone photo of the same moment as the reference shot above. Phones set their clocks automatically, so this gives an exact offset.</div>
+      <div class="row"><span class="note">Connected as ${esc(prefs.gphotos)}</span><span class="sp"></span><button class="btn small primary" id="aPick">Choose from Google Photos…</button></div>
+    </div>`
+  : `
+    <div class="anchor">
+      <h4><span class="gicon"></span>Match with a phone photo <span class="note" style="font-weight:400">optional</span></h4>
+      <div class="note">Phones set their clocks automatically. Link Google Photos, pick a phone shot of the same moment, and the offset is calculated for you.</div>
+      <div class="row"><span class="sp"></span><button class="btn small" id="aConnect">Connect Google Photos…</button></div>
+    </div>`;
+  modal(`
+    <h3>Adjust photo time</h3>
+    <div class="refwrap">
+      <div class="refimg" style="${bg(p)}"><span class="lbl">REFERENCE</span><span class="sc">${p.scene}</span></div>
+      <div style="display:flex;flex-direction:column;gap:6px;flex:1;min-width:0">
+        <div style="font-weight:600">${name(p,p.id,c.bid)}</div>
+        <div class="prev"><span>Camera time</span><span>${TF.format(p.ts)}</span>
+          <span>Corrected</span><span class="after">${TF.format(p.ts+T.offset*3600000)}</span></div>
+        <div class="refnav"><button id="rPrev">‹</button><span>Photo ${T.ref+1} of ${T.photos.length}</span><button id="rNext">›</button></div>
+        <div class="note" style="font-size:11px">Choose a recognizable shot, such as a sign, a landmark or a clock, to compare against.</div>
+      </div>
+    </div>
+    <div class="row">
+      <div class="stepper wide"><button data-o="-60">−1h</button><button data-o="-1">−1m</button><span class="val">${fmtOff(T.offset)}</span><button data-o="1">+1m</button><button data-o="60">+1h</button></div>
+      <span class="sp"></span>
+      ${T.sug&&Math.abs(T.offset-T.sug)>1e-6?`<button class="btn small" id="useSug">Time-zone guess ${fmtOff(T.sug)}</button>`:''}
+    </div>
+    ${anchorBox}
+    <div class="note">Applies to all ${T.photos.length} selected photos. It is written to the copies only, and files on the card are never changed.</div>
+    <div class="btns"><button class="btn" id="tzCancel">Cancel</button><button class="btn primary" id="tzApply">Apply ${fmtOff(T.offset)}</button></div>
+  `,()=>{
+    $('#rPrev').onclick=()=>{T.ref=(T.ref-1+T.photos.length)%T.photos.length;renderTz()};
+    $('#rNext').onclick=()=>{T.ref=(T.ref+1)%T.photos.length;renderTz()};
+    document.querySelectorAll('.stepper.wide button').forEach(b=>b.onclick=()=>{T.offset=Math.round(T.offset*60+(+b.dataset.o))/60;T.anchor=null;renderTz()});
+    $('#useSug')&&($('#useSug').onclick=()=>{T.offset=T.sug;T.anchor=null;renderTz()});
+    $('#aConnect')&&($('#aConnect').onclick=connectG);
+    $('#aPick')&&($('#aPick').onclick=pickG);
+    $('#aChange')&&($('#aChange').onclick=pickG);
+    $('#aRemove')&&($('#aRemove').onclick=()=>{T.anchor=null;renderTz()});
+    $('#tzCancel').onclick=closeModal;
+    $('#tzApply').onclick=()=>{S.offset=T.offset;S.offsetApplied=T.offset!==0;S.anchor=T.anchor;closeModal();render()};
+  },'sheet');
+}
+function connectG(){
+  modal(`<div style="display:flex;gap:8px;align-items:center"><span class="gicon" style="width:22px;height:22px"></span><h3>Sign in with Google</h3></div>
+    <p style="text-align:left">Card Import wants to:</p>
+    <div class="card" style="text-align:left;font-size:12px">👁 See only the photos you pick in the Google Photos picker, read-only</div>
+    <p style="text-align:left">Card Import reads only the capture time of the photos you pick. It never downloads, imports or changes your Google Photos library. You can disconnect in Settings.</p>
+    <div class="btns"><button class="btn" id="gc">Cancel</button><button class="btn primary" id="go2">Continue</button></div>`,
+  ()=>{$('#gc').onclick=renderTz;$('#go2').onclick=()=>{prefs.gphotos='you@gmail.com';savePrefs();pickG()}},'sheet');
+}
+function pickG(){
+  const p=T.photos[T.ref], c=S.card;
+  const drift=c.bid==='sony'?2:-3; // simulated clock drift in minutes
+  const trueOff=(9-c.camTz)*60+drift; // minutes
+  const r=rng(p.id+11), center=p.ts+trueOff*60000;
+  const list=[{ts:center+20000,scene:p.scene,hue:p.hue+8,light:p.light+4}];
+  for(let i=0;i<7;i++){const s=SCENES.filter(x=>x!==p.scene);list.push({ts:center+(r()<.5?-1:1)*(4+r()*90)*60000,scene:s[Math.floor(r()*s.length)],hue:Math.round(r()*360),light:35+Math.round(r()*25)})}
+  list.sort((a,b)=>a.ts-b.ts);
+  modal(`<div class="gbar"><span class="gicon" style="width:20px;height:20px"></span><b>Google Photos</b><span class="q">📅 Around ${TF.format(center)} · phone time</span></div>
+    <div class="row"><div class="refimg" style="${bg(p)};width:90px"><span class="sc" style="font-size:28px">${p.scene}</span></div>
+      <div class="note">Pick the phone photo that matches this camera shot.<br>The list is filtered to the time-zone guess, ±2 hours.</div></div>
+    <div class="picker">${list.map((x,i)=>`<div class="ph" data-i="${i}" style="${bg(x)}"><span class="sc">${x.scene}</span><span class="tm">${TF.format(x.ts)}</span></div>`).join('')}</div>
+    <div class="btns"><button class="btn" id="pc">Cancel</button></div>`,
+  ()=>{
+    $('#pc').onclick=renderTz;
+    document.querySelectorAll('.picker .ph').forEach(el=>el.onclick=()=>{
+      const x=list[+el.dataset.i]; const off=Math.round((x.ts-p.ts)/60000)/60;
+      T.anchor={camId:p.id,camTs:p.ts,phoneTs:x.ts,scene:x.scene,hue:x.hue,light:x.light,off};
+      T.offset=off; renderTz();
+    });
+  },'sheet');
+}
+function closeModal(){$('#modalbg').classList.remove('show')}
+
+/* ---------- import ---------- */
+function startImport(){
+  const sel=selFiles(); if(!sel.length)return;
+  if(!S.event.trim()){const e=$('#ev');e.classList.add('err');e.placeholder='Event name is required';e.focus();return}
+  const gb=sel.reduce((a,f)=>a+f.size,0), dest=DESTS.find(d=>d.id===prefs.dest);
+  const free=$('#lowDisk').checked?Math.max(4,Math.round(gb*0.6)):dest.free; if(gb*1.02>free)return;
+  const secs=(performance.now()-S.mountAt)/1000;
+  $('#timer').innerHTML=`Mount → copy started: <strong class="${secs>30?'slow':''}">${secs.toFixed(1)} s</strong> <span style="opacity:.7">(goal &lt; 30s)</span>`;
+  const photos=sel.filter(f=>f.type==='photo');
+  const minTs=Math.min(...sel.map(f=>f.ts))+(photos.length&&S.offsetApplied?S.offset*3600000:0);
+  S.job={files:sel,gb,done:0,copied:0,step:0,folder:`${iso(minTs)} ${S.event.trim()}`,dest,start:performance.now()};
+  S.phase='copying'; mb.classList.add('copying'); mb.classList.remove('has');
+  tick();
+}
+function tick(){
+  if(!S||S.phase!=='copying')return;
+  const j=S.job; const rate=j.gb/9; // demo: whole job in ~9s
+  j.copied=Math.min(j.gb,j.copied+rate*0.1);
+  j.done=Math.min(j.files.length,Math.round(j.files.length*j.copied/j.gb));
+  if(j.copied>=j.gb){
+    j.step++; if(j.step<30){render();return setTimeout(tick,60)}
+    return finish();
+  }
+  mb.style.setProperty('--p',(j.copied/j.gb*100)+'%');
+  render(); setTimeout(tick,100);
+}
+function renderCopy(){
+  const j=S.job, pct=j.copied/j.gb*100, left=Math.max(0,Math.round((j.gb-j.copied)/(j.gb/9)));
+  const stage=pct<100?1:j.step<15?2:3;
+  const steps=[['Checked free space',0],['Created folders',0],[`Copying ${j.files.length} files`,1],['Verifying checksums',2],[S.offsetApplied&&S.offset?`Writing corrected photo times (${fmtOff(S.offset)})`:null,2],[S.deleteAfter?'Deleting verified files from card':null,3],[prefs.eject?'Ejecting card':null,3]].filter(s=>s[0]);
+  panel.innerHTML=head()+`<div class="prog">
+    <div style="font-weight:600;font-size:14px">Importing to “${esc(j.folder)}”</div>
+    <div class="pbar"><i style="width:${pct}%"></i></div>
+    <div class="stat"><span>${j.done} of ${j.files.length} files</span><span>${fmtGB(j.copied)} of ${fmtGB(j.gb)}</span><span>${pct<100?`about ${left}s left`:'finishing…'}</span></div>
+    <div class="steps">${steps.map(([l,s])=>`<div class="${s<stage?'done':s===stage?'on':''}"><span class="dot"></span>${s<stage?'✓ ':''}${l}</div>`).join('')}</div>
+    <div class="row"><span class="note">You can close this panel. Progress also shows on the menu bar icon.</span><span class="sp"></span><button class="btn" id="cancel">Cancel</button></div>
+  </div>`;
+  wireCommon();
+  $('#cancel').onclick=()=>modal(`<h3>Cancel import?</h3><p>Files copied so far stay in the event folder. Nothing on the card is deleted.</p><div class="btns"><button class="btn" id="mc">Keep importing</button><button class="btn primary" id="mo">Cancel import</button></div>`,
+    ()=>{$('#mc').onclick=closeModal;$('#mo').onclick=()=>{closeModal();S.phase='review';mb.classList.remove('copying');mb.classList.add('has');render()}});
+}
+function finish(){
+  const j=S.job; S.phase='done'; mb.classList.remove('copying');
+  const photos=j.files.filter(f=>f.type==='photo').length, vids=j.files.length-photos;
+  notify(`Imported ${j.files.length} files`,`${photos} photos, ${vids} videos → ${j.folder}${prefs.eject?' · Card ejected':''}${S.deleteAfter?' · Deleted from card':''}`);
+  render();
+}
+function renderDone(){
+  const j=S.job;
+  panel.innerHTML=head()+`<div class="donebox"><div class="chk">✓</div>
+    <div style="font-weight:600;font-size:15px">Import complete</div>
+    <div class="note">${j.files.length} files · ${fmtGB(j.gb)} · verified<br>${esc(j.dest.path)}/${esc(j.folder)}</div>
+    <div class="row" style="gap:8px"><button class="btn" id="finder">Show in Finder</button><button class="btn primary" id="close">Done</button></div>
+    <div class="note" style="font-size:11px">Nothing else happens. Open the folder in Lightroom or Resolve when you're ready.</div></div>`;
+  wireCommon();
+  $('#finder').onclick=()=>alert('Opens Finder at the event folder.');
+  $('#close').onclick=()=>{closePanel();if(prefs.eject)eject(null)};
+}
+function eject(msg){
+  $('#cardicon').classList.remove('show'); mb.classList.remove('has','copying');
+  S=null; closePanel(); $('#hint').style.display='';
+  if(msg)notify('Card ejected',msg);
+}
+let nT; function notify(t,b){$('#nt').textContent=t;$('#nb').textContent=b;const n=$('#notif');n.classList.add('show');clearTimeout(nT);nT=setTimeout(()=>n.classList.remove('show'),6000)}
+$('#nshow').onclick=()=>alert('Opens Finder at the event folder.');
+
+/* ---------- settings ---------- */
+function renderSettings(){
+  panel.innerHTML=head()+`<div class="pbody set">
+    <div><h5>Camera brands to detect</h5><div class="brands">${BRANDS.map(b=>`<label><input type="checkbox" data-b="${b.id}" ${prefs.brands[b.id]?'checked':''}> ${b.name}<small>${b.hint}</small></label>`).join('')}</div>
+    <p class="note">Sony and DJI are on by default. Cards from brands that are off are ignored.</p></div>
+    <div><h5>Defaults</h5>
+      <div class="line">Default destination<span class="sp"></span><select id="sdest">${DESTS.map(d=>`<option value="${d.id}" ${d.id===prefs.dest?'selected':''}>${d.name}</option>`).join('')}</select></div>
+      <div class="line">Smart cluster gap<span class="sp"></span><input type="number" id="sgap" min="1" max="336" value="${prefs.gap}" style="width:60px"> hours</div>
+      <div class="line">Folder name<span class="sp"></span><span class="note">YYYY-MM-DD Event name / Photos, Videos</span></div>
+    </div>
+    <div><h5>Time anchor</h5>
+      <div class="line"><span class="gicon"></span>Google Photos<span class="sp"></span>${prefs.gphotos?`<span class="note">${esc(prefs.gphotos)}</span><button class="btn small" id="gdis">Disconnect</button>`:`<span class="note">Not connected. Connect from Adjust photo time.</span>`}</div>
+    </div>
+    <div><h5>Behavior</h5>
+      <div class="line"><label><input type="checkbox" id="sauto" ${prefs.autoOpen?'checked':''}> Open panel automatically when a card is mounted</label></div>
+      <div class="line"><label><input type="checkbox" id="slogin" ${prefs.login?'checked':''}> Launch at login</label></div>
+      <div class="line"><label><input type="checkbox" id="seject" ${prefs.eject?'checked':''}> Eject card when done</label></div>
+      <div class="line note">Delete after import is always off by default and is chosen per import.</div>
+    </div>
+    <div class="row"><span class="sp"></span><button class="btn primary" id="sback">Done</button></div>
+  </div>`;
+  wireCommon();
+  document.querySelectorAll('[data-b]').forEach(c=>c.onchange=()=>{prefs.brands[c.dataset.b]=c.checked;savePrefs()});
+  $('#sdest').onchange=e=>{prefs.dest=e.target.value;savePrefs()};
+  $('#sgap').onchange=e=>{prefs.gap=Math.max(1,+e.target.value||48);savePrefs()};
+  $('#sauto').onchange=e=>{prefs.autoOpen=e.target.checked;savePrefs()};
+  $('#slogin').onchange=e=>{prefs.login=e.target.checked;savePrefs()};
+  $('#seject').onchange=e=>{prefs.eject=e.target.checked;savePrefs()};
+  $('#gdis')&&($('#gdis').onclick=()=>{prefs.gphotos=null;savePrefs();renderSettings()});
+  $('#sback').onclick=()=>{if(!S.card){S=null;render()}else{S.view='main';applyMode()}};
+}
+
+/* ---------- boot ---------- */
+document.querySelectorAll('[data-card]').forEach(b=>b.onclick=()=>{if(S&&S.card)eject(null);setTimeout(()=>insert(b.dataset.card),S?250:0)});
+$('#lowDisk').onchange=()=>S&&S.phase==='review'&&render();
+document.addEventListener('click',e=>{if(!e.target.closest('#dest'))$('#destmenu')?.classList.remove('show')});
+</script>
+</body>
+</html>
