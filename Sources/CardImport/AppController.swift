@@ -41,6 +41,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     var showTimeSheet = false
     var googleStatus: String?
     var googleBusy = false
+    var volumeGeneration = 0
 
     @ObservationIgnored let googleConfig: GoogleConfig?
     @ObservationIgnored private(set) var googleAuth: GoogleAuth?
@@ -87,7 +88,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         })
         observers.append(center.addObserver(forName: NSWorkspace.didUnmountNotification, object: nil, queue: .main) { [weak self] note in
             guard let url = note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
-            MainActor.assumeIsolated { self?.coordinator.volumeDidUnmount(url: url) }
+            MainActor.assumeIsolated { self?.handleUnmount(url) }
         })
 
         if isBundled {
@@ -114,7 +115,19 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         let removable = (v?.volumeIsRemovable ?? false) || (v?.volumeIsEjectable ?? false)
         let uuid = v?.volumeUUIDString ?? url.path
         let name = v?.volumeLocalizedName ?? v?.volumeName ?? url.lastPathComponent
+        let cardBefore = coordinator.currentCard
         coordinator.volumeDidMount(url: url, uuid: uuid, name: name, isRemovable: removable)
+        if coordinator.currentCard == cardBefore, case .review = phase {
+            volumeGeneration &+= 1
+        }
+    }
+
+    private func handleUnmount(_ url: URL) {
+        let cardBefore = coordinator.currentCard
+        coordinator.volumeDidUnmount(url: url)
+        if coordinator.currentCard == cardBefore, case .review = phase {
+            volumeGeneration &+= 1
+        }
     }
 
     // MARK: PanelPresenting
@@ -400,6 +413,10 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
             return "That event folder no longer exists. Pick another folder or start a new event. Nothing has been copied."
         case ImportError.insufficientSpace(let short):
             return "Not enough space. You need \(Fmt.bytes(short)) more. Nothing has been copied."
+        case let cocoa as CocoaError where cocoa.code == .fileReadNoSuchFile || cocoa.code == .fileNoSuchFile:
+            return "The destination folder is unavailable. Reconnect the drive or choose another folder. Nothing has been copied."
+        case let posix as POSIXError where posix.code == .ENOENT:
+            return "The destination folder is unavailable. Reconnect the drive or choose another folder. Nothing has been copied."
         default: return error.localizedDescription
         }
     }

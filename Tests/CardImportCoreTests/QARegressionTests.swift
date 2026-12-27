@@ -117,4 +117,56 @@ struct QARegressionTests {
            └─ Photos/  1 file
         """)
     }
+
+    @MainActor
+    @Test("QA-004 destinationAvailableBytes reflects injected availableBytes closure across destination changes and preserves T77")
+    func destinationAvailableBytesReflectsClosureAndPreservesT77() {
+        let items = [Fx.item("p1.JPG", .photo, "2026-11-28 10:00:00", size: 1000)]
+        let smallDest = URL(fileURLWithPath: "/tmp/qa004-small", isDirectory: true)
+        let largeDest = URL(fileURLWithPath: "/tmp/qa004-large", isDirectory: true)
+        let missingDest = URL(fileURLWithPath: "/Volumes/UnpluggedSSD/Imports", isDirectory: true)
+
+        let spaceByPath: [String: Int64] = [
+            smallDest.path: 500,
+            largeDest.path: 5_000_000,
+        ]
+
+        let model = ImportSessionModel(
+            card: Fx.card,
+            items: items,
+            record: nil,
+            preferences: Fx.prefs(destination: smallDest.path),
+            alreadyImported: [],
+            now: Fx.date("2026-11-28 12:00:00"),
+            calendar: Fx.utcCal,
+            availableBytes: { url in spaceByPath[url.path] },
+            listFolders: { _ in [] }
+        )
+        model.eventName = "Trip"
+
+        // Matches injected closure and agrees with insufficientSpace block.
+        #expect(model.destinationAvailableBytes == 500)
+        let needed = SpaceChecker.needed(ImportPlanner.requiredBytes(model.importItems))
+        #expect(model.block == .insufficientSpace(shortBy: needed - 500))
+        #expect(model.canImport == false)
+
+        // Switching destination updates destinationAvailableBytes and clears the space block.
+        model.destination = largeDest
+        #expect(model.destinationAvailableBytes == 5_000_000)
+        #expect(model.block == nil)
+        #expect(model.canImport == true)
+
+        // Unknown / unavailable destination returns nil for destinationAvailableBytes,
+        // while preserving R40 / T77 (block remains nil when availableBytes returns nil).
+        model.destination = missingDest
+        #expect(model.destinationAvailableBytes == nil)
+        #expect(model.block == nil)
+        #expect(model.canImport == true)
+
+        // Clearing destination returns nil for destinationAvailableBytes and .noDestination for block.
+        model.destination = nil
+        #expect(model.destinationAvailableBytes == nil)
+        #expect(model.block == .noDestination)
+        #expect(model.canImport == false)
+    }
 }

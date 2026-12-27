@@ -141,8 +141,10 @@ struct ReviewView: View {
     // MARK: Footer
 
     private var footer: some View {
+        let _ = app.volumeGeneration
         let items = model.importItems
         let block = model.block
+        let unavailable = destinationUnavailable
         return VStack(alignment: .leading, spacing: 10) {
             // Destination first: the existing-folder picker below lists folders in this destination.
             VStack(alignment: .leading, spacing: 4) {
@@ -186,7 +188,7 @@ struct ReviewView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(block == .nothingSelected || block == .noDestination || isSpaceBlock(block) || existingUnchosen)
+                .disabled(block == .nothingSelected || block == .noDestination || isSpaceBlock(block) || existingUnchosen || unavailable)
             }
             .font(.system(size: 12.5))
             .toggleStyle(.checkbox)
@@ -197,11 +199,18 @@ struct ReviewView: View {
         if case .insufficientSpace = b { return true } else { return false }
     }
 
+    private var destinationUnavailable: Bool {
+        let _ = app.volumeGeneration
+        guard let dest = model.destination else { return false }
+        var isDir: ObjCBool = false
+        return !(FileManager.default.fileExists(atPath: dest.path, isDirectory: &isDir) && isDir.boolValue)
+    }
+
     /// "Add to existing" is showing but no folder is chosen yet, so the import would silently become a new event.
     private var existingUnchosen: Bool { wantsExisting && model.target == .newEvent }
 
     private func attemptImport() {
-        if existingUnchosen { return }
+        if existingUnchosen || destinationUnavailable { return }
         if model.block == .missingEventName {
             nameError = true
             nameFocused = true
@@ -293,29 +302,37 @@ struct ReviewView: View {
     }
 
     private var destinationMenu: some View {
+        let _ = app.volumeGeneration
         let dest = model.destination
-        let free = dest.flatMap { try? SpaceChecker.availableBytes(at: $0) }
+        let unavailable = destinationUnavailable
+        let free = unavailable ? nil : model.destinationAvailableBytes
         return Menu {
             if let dest {
                 Button("✓ \(dest.lastPathComponent)") {}
                 Divider()
             }
             Button("Choose folder…") {
-                if let url = app.chooseFolder(startingAt: model.destination) {
+                if let url = app.chooseFolder(startingAt: unavailable ? nil : model.destination) {
                     model.destination = url
+                    app.importError = nil
                     app.updatePreferences { $0.destinationPath = url.path }
                 }
                 app.showPopover()
             }
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "folder")
+                Image(systemName: unavailable ? "exclamationmark.triangle" : "folder")
+                    .foregroundStyle(unavailable ? Color.orange : Color.primary)
                 Text(dest?.lastPathComponent ?? "Choose a folder…")
                     .fontWeight(.semibold)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer()
-                if let free {
+                if unavailable {
+                    Text("Unavailable")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                } else if let free {
                     Text("\(Fmt.bytes(free)) free")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -328,7 +345,7 @@ struct ReviewView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .controlBackgroundColor)))
-            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.primary.opacity(0.15)))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(unavailable ? Color.red.opacity(0.5) : Color.primary.opacity(0.15)))
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -341,12 +358,23 @@ struct ReviewView: View {
     }
 
     @ViewBuilder private func spaceRow(block: ImportBlock?) -> some View {
+        let _ = app.volumeGeneration
         let required = ImportPlanner.requiredBytes(model.importItems)
         let need = required + Int64((Double(required) * SpaceChecker.margin).rounded(.up))
-        let free = model.destination.flatMap { try? SpaceChecker.availableBytes(at: $0) }
+        let free = model.destinationAvailableBytes
         let name = model.destination?.lastPathComponent ?? "destination"
         if block == .noDestination {
             Text("Choose a destination folder to continue.").font(.caption).foregroundStyle(.secondary)
+        } else if destinationUnavailable {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                Text("Destination folder “\(name)” is unavailable. Reconnect the drive or choose another folder.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.caption).foregroundStyle(.red)
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.red.opacity(0.1)))
         } else if let free {
             let ok = !isSpaceBlock(block)
             VStack(alignment: .leading, spacing: 4) {

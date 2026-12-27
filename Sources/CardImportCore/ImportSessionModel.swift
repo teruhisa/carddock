@@ -159,6 +159,8 @@ public struct TimeAnchor: Equatable, Sendable {
 
     // MARK: Destination and validation
 
+    public var destinationAvailableBytes: Int64? { destination.flatMap(availableBytes) }
+
     public var folderPreview: String {
         if let existing = existingFolderName { return existing }
         let name = ImportPlanner.sanitize(eventName)
