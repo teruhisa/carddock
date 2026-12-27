@@ -19,7 +19,7 @@ public struct TimeAnchor: Equatable, Sendable {
 @MainActor @Observable public final class ImportSessionModel {
     public let card: MountedCard
     public let items: [MediaItem]
-    public let alreadyImported: Set<String>
+    public private(set) var alreadyImported: Set<String>
 
     @ObservationIgnored private let lastImport: Date?
     @ObservationIgnored private let calendar: Calendar
@@ -86,8 +86,13 @@ public struct TimeAnchor: Equatable, Sendable {
         reloadExistingFolders()
     }
 
-    private func reloadExistingFolders() {
+    public func reloadExistingFolders() {
         existingFolders = destination.map(listFolders) ?? []
+    }
+
+    public func updateAlreadyImported(_ newImported: Set<String>) {
+        alreadyImported = newImported
+        reapply()
     }
 
     /// The existing folder name when `target` is `.existing`, else nil.

@@ -313,9 +313,7 @@ struct ReviewView: View {
             }
             Button("Choose folder…") {
                 if let url = app.chooseFolder(startingAt: unavailable ? nil : model.destination) {
-                    model.destination = url
-                    app.importError = nil
-                    app.updatePreferences { $0.destinationPath = url.path }
+                    app.setDestination(url, for: model)
                 }
                 app.showPopover()
             }

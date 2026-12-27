@@ -169,4 +169,82 @@ struct QARegressionTests {
         #expect(model.block == .noDestination)
         #expect(model.canImport == false)
     }
+
+    @MainActor
+    @Test("QA-005 updateAlreadyImported updates duplicate set and reapplies selection")
+    func updateAlreadyImportedReappliesSelection() {
+        let old = Fx.item("old.JPG", .photo, "2026-11-10 09:00:00")
+        let p1 = Fx.item("p1.JPG", .photo, "2026-11-28 10:00:00")
+        let p2 = Fx.item("p2.JPG", .photo, "2026-11-28 10:05:00")
+        let p3 = Fx.item("p3.JPG", .photo, "2026-11-28 10:10:00")
+        let dest = URL(fileURLWithPath: "/tmp/qa005-dest", isDirectory: true)
+
+        let model = ImportSessionModel(
+            card: Fx.card,
+            items: [old, p1, p2, p3],
+            record: nil,
+            preferences: Fx.prefs(destination: dest.path),
+            alreadyImported: [p1.id],
+            now: Fx.date("2026-11-28 12:00:00"),
+            calendar: Fx.utcCal,
+            availableBytes: { _ in 10_000_000 },
+            listFolders: { _ in [] }
+        )
+        model.eventName = "Trip"
+
+        // Smart cluster covers p1, p2, p3 (not old); p1 starts deselected as already imported.
+        #expect(model.mode == .smartCluster)
+        #expect(model.alreadyImported == [p1.id])
+        #expect(model.selectedIDs == [p2.id, p3.id])
+
+        // Destination changes: p2 & p3 are already there, p1 is not.
+        model.updateAlreadyImported([p2.id, p3.id])
+        #expect(model.alreadyImported == [p2.id, p3.id])
+        #expect(model.selectedIDs == [p1.id])
+
+        // Destination changes to an empty folder: all cluster items become selected; out-of-cluster `old` stays unselected.
+        model.updateAlreadyImported([])
+        #expect(model.alreadyImported.isEmpty)
+        #expect(model.selectedIDs == [p1.id, p2.id, p3.id])
+
+        // All cluster items already imported: selection becomes empty and import is blocked.
+        model.updateAlreadyImported([p1.id, p2.id, p3.id])
+        #expect(model.selectedIDs.isEmpty)
+        #expect(model.block == .nothingSelected)
+
+        // Switching to .all mode and clearing duplicates selects every item including `old`.
+        model.mode = .all
+        model.updateAlreadyImported([])
+        #expect(model.selectedIDs == [old.id, p1.id, p2.id, p3.id])
+    }
+
+    @MainActor
+    @Test("QA-005 reloadExistingFolders refreshes folder list from injected provider")
+    func reloadExistingFoldersRefreshesList() {
+        let p1 = Fx.item("p1.JPG", .photo, "2026-11-28 10:00:00")
+        let dest = URL(fileURLWithPath: "/tmp/qa005-folders", isDirectory: true)
+        var folders: [EventFolder] = []
+
+        let model = ImportSessionModel(
+            card: Fx.card,
+            items: [p1],
+            record: nil,
+            preferences: Fx.prefs(destination: dest.path),
+            alreadyImported: [],
+            now: Fx.date("2026-11-28 12:00:00"),
+            calendar: Fx.utcCal,
+            availableBytes: { _ in 10_000_000 },
+            listFolders: { _ in folders }
+        )
+
+        #expect(model.existingFolders.isEmpty)
+
+        let added = EventFolder(name: "2026-11-28 Trip",
+                                modified: Fx.date("2026-11-28 11:00:00"))
+        folders = [added]
+        model.reloadExistingFolders()
+
+        #expect(model.existingFolders == [added])
+        #expect(model.selectedIDs == [p1.id])
+    }
 }

@@ -33,8 +33,11 @@ struct SettingsView: View {
                         Button("Choose…") {
                             let start = app.preferences.destinationPath.map { URL(fileURLWithPath: $0) }
                             if let url = app.chooseFolder(startingAt: start) {
-                                app.updatePreferences { $0.destinationPath = url.path }
-                                if case .review(let m) = app.phase { m.destination = url }
+                                if case .review(let m) = app.phase {
+                                    app.setDestination(url, for: m)
+                                } else {
+                                    app.updatePreferences { $0.destinationPath = url.path }
+                                }
                             }
                             app.showPopover()
                         }

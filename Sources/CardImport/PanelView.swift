@@ -112,6 +112,11 @@ struct IdleView: View {
             if let e = app.scanError {
                 Text("Could not read the card: \(e)").foregroundStyle(.red).font(.callout)
             }
+            Button(app.scanError != nil ? "Retry scan" : "Scan for cards") {
+                app.scanMountedVolumes()
+            }
+            .buttonStyle(.bordered)
+            .padding(.top, 4)
             Spacer()
         }
         .padding(14)

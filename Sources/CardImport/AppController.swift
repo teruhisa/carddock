@@ -54,6 +54,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     @ObservationIgnored private var pendingCard: MountedCard?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var googleTask: Task<Void, Never>?
+    @ObservationIgnored private var duplicateRefreshTask: Task<Void, Never>?
 
     nonisolated static let notificationCategory = "IMPORT_DONE"
     nonisolated static let showInFinderAction = "SHOW_IN_FINDER"
@@ -102,10 +103,23 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         }
 
         // A card that was already inserted before launch.
+        scanMountedVolumes()
+    }
+
+    func scanMountedVolumes(excluding excludedURL: URL? = nil) {
+        guard case .idle = phase else { return }
+        scanError = nil
         for url in FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? [] {
+            if let excludedURL, Self.sameVolume(url, excludedURL) { continue }
             handleMount(url)
-            if coordinator.currentCard != nil { break }
+            if case .idle = phase { continue }
+            break
         }
+    }
+
+    private static func sameVolume(_ a: URL, _ b: URL) -> Bool {
+        a.standardizedFileURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            == b.standardizedFileURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
     }
 
     private func handleMount(_ url: URL) {
@@ -117,16 +131,22 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         let name = v?.volumeLocalizedName ?? v?.volumeName ?? url.lastPathComponent
         let cardBefore = coordinator.currentCard
         coordinator.volumeDidMount(url: url, uuid: uuid, name: name, isRemovable: removable)
-        if coordinator.currentCard == cardBefore, case .review = phase {
+        if coordinator.currentCard == cardBefore, case .review(let model) = phase {
             volumeGeneration &+= 1
+            model.reloadExistingFolders()
         }
     }
 
     private func handleUnmount(_ url: URL) {
         let cardBefore = coordinator.currentCard
         coordinator.volumeDidUnmount(url: url)
-        if coordinator.currentCard == cardBefore, case .review = phase {
+        if coordinator.currentCard == nil, cardBefore != nil {
+            if case .idle = phase {
+                scanMountedVolumes(excluding: url)
+            }
+        } else if coordinator.currentCard == cardBefore, case .review(let model) = phase {
             volumeGeneration &+= 1
+            model.reloadExistingFolders()
         }
     }
 
@@ -146,6 +166,8 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     func cardRemoved(volumeURL: URL) {
         switch phase {
         case .scanning, .review:
+            duplicateRefreshTask?.cancel()
+            duplicateRefreshTask = nil
             phase = .idle
             currentCard = nil
             showTimeSheet = false
@@ -158,6 +180,8 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     // MARK: Scanning
 
     private func beginScan(_ card: MountedCard) {
+        duplicateRefreshTask?.cancel()
+        duplicateRefreshTask = nil
         phase = .scanning(card)
         currentCard = card
         scanError = nil
@@ -250,11 +274,53 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
 
     // MARK: Preferences
 
+    func setDestination(_ url: URL, for model: ImportSessionModel) {
+        model.destination = url
+        importError = nil
+        updatePreferences { $0.destinationPath = url.path }
+        refreshAlreadyImported(for: model, destination: url)
+    }
+
+    private func refreshAlreadyImported(for model: ImportSessionModel, destination url: URL) {
+        duplicateRefreshTask?.cancel()
+        let items = model.items
+        duplicateRefreshTask = Task { [weak self] in
+            let imported = await Task.detached(priority: .userInitiated) {
+                let keys = DuplicateFinder.existingKeys(underDestination: url)
+                return DuplicateFinder.alreadyImportedIDs(items, existing: keys)
+            }.value
+            guard !Task.isCancelled,
+                  let self,
+                  case .review(let current) = self.phase,
+                  current === model,
+                  current.destination == url else { return }
+            current.updateAlreadyImported(imported)
+        }
+    }
+
     func updatePreferences(_ change: (inout Preferences) -> Void) {
         let before = preferences
         change(&preferences)
         try? prefsStore.save(preferences)
         if before.launchAtLogin != preferences.launchAtLogin { applyLaunchAtLogin() }
+
+        if before.enabledBrands != preferences.enabledBrands, case .idle = phase {
+            scanMountedVolumes()
+        }
+
+        if before.includeProxies != preferences.includeProxies, case .review(let model) = phase {
+            beginScan(model.card)
+            return
+        }
+
+        if case .review(let model) = phase {
+            if before.clusterGapHours != preferences.clusterGapHours, model.gapHours != preferences.clusterGapHours {
+                model.gapHours = preferences.clusterGapHours
+            }
+            if before.ejectWhenDone != preferences.ejectWhenDone, model.ejectWhenDone != preferences.ejectWhenDone {
+                model.ejectWhenDone = preferences.ejectWhenDone
+            }
+        }
     }
 
     private func applyLaunchAtLogin() {
@@ -312,6 +378,8 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
 
         let engine = ImportEngine()
         self.engine = engine
+        duplicateRefreshTask?.cancel()
+        duplicateRefreshTask = nil
         importError = nil
         showTimeSheet = false
         phase = .copying(CopyState(folderName: folder,
