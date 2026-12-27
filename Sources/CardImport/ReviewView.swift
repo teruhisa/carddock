@@ -1,6 +1,8 @@
 import SwiftUI
 import CardImportCore
 
+/// Split Studio Layout (680 × 580 — Candidate A):
+/// Unified top bar + scrollable left Media Canvas + dedicated right Action Inspector sidebar.
 struct ReviewView: View {
     @Bindable var app: AppController
     @Bindable var model: ImportSessionModel
@@ -11,12 +13,121 @@ struct ReviewView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            unifiedTopBar
+            Divider()
+            HStack(spacing: 0) {
+                mediaCanvas
+                Divider()
+                actionSidebar
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .onAppear { if model.eventName.isEmpty { nameFocused = true } }
+        .alert(model.importItems.isEmpty
+               ? "Delete imported files from the card after import?"
+               : "Delete \(Fmt.plural(model.importItems.count, "file")) from the card after import?",
+               isPresented: $confirmDelete) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete after import", role: .destructive) { model.deleteAfterImport = true }
+        } message: {
+            Text("Files are deleted only after their copy is verified by checksum. This applies to this import only and can't be undone.")
+        }
+    }
+
+    // MARK: Unified Top Bar
+
+    private var unifiedTopBar: some View {
+        let card = model.card
+        return HStack(spacing: 10) {
+            Text(card.brand == .generic ? "CARD" : Fmt.brand(card.brand).uppercased())
+                .font(.system(size: 10.5, weight: .bold))
+                .kerning(0.5)
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary))
+                .foregroundStyle(Color(nsColor: .windowBackgroundColor))
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(card.name)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                Text(cardSubtitle)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .layoutPriority(1)
+
+            Spacer(minLength: 6)
+
+            Picker("", selection: $model.mode) {
+                Text("Since last").tag(SelectionMode.sinceLastImport)
+                Text("Smart cluster").tag(SelectionMode.smartCluster)
+                Text("Dates").tag(SelectionMode.dateRange)
+                Text("All").tag(SelectionMode.all)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+            .frame(width: 310)
+
+            HStack(spacing: 8) {
+                Button { app.showingSettings.toggle() } label: { Image(systemName: "gearshape") }
+                    .buttonStyle(.borderless).help("Settings")
+                Button { app.ejectCurrentCard() } label: { Image(systemName: "eject") }
+                    .buttonStyle(.borderless).help("Eject card")
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+    }
+
+    private var cardSubtitle: String {
+        var parts = [Fmt.plural(model.items.count, "file")]
+        if let last = app.currentRecord?.lastImportAt {
+            parts.append("last \(Fmt.monthDay(last))")
+        } else {
+            parts.append("first import")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    // MARK: Left Media Canvas
+
+    private var mediaCanvas: some View {
+        VStack(spacing: 0) {
+            // Summary & Filter Strip
+            VStack(alignment: .leading, spacing: 7) {
+                let s = model.summary
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(summaryTitle(s))
+                            .font(.system(size: 14, weight: .bold))
+                            .lineLimit(1)
+                        Text("\(Fmt.plural(s.photos, "photo")) · \(Fmt.plural(s.videos, "video")) · \(Fmt.bytes(s.bytes))")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    Picker("", selection: $model.filter) {
+                        Text("All").tag(MediaFilter.all)
+                        Text("Photos").tag(MediaFilter.photos)
+                        Text("Videos").tag(MediaFilter.videos)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .frame(width: 162)
+                }
+
+                modeControlRow
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .background(Color.accentColor.opacity(0.07))
+
+            Divider()
+
+            // Generous Scrollable Thumbnail Grid
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    modePicker
-                    modeRow
-                    summaryBox
-                    if model.importItems.contains(where: { $0.kind == .photo }) { timeCard }
                     if model.items.isEmpty {
                         emptyState("No photos or videos found on this card.")
                     } else if !hasVisibleItems {
@@ -27,37 +138,10 @@ struct ReviewView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 14).padding(.vertical, 12)
+                .padding(.horizontal, 12).padding(.vertical, 10)
             }
-            Divider()
-            footer
-                .padding(.horizontal, 14).padding(.vertical, 12)
         }
-        .onAppear { if model.eventName.isEmpty { nameFocused = true } }
-        .alert(
-            model.importItems.isEmpty
-                ? "Delete imported files from the card after import?"
-                : "Delete \(Fmt.plural(model.importItems.count, "file")) from the card after import?",
-            isPresented: $confirmDelete
-        ) {
-            Button("Cancel", role: .cancel) {}
-            Button("Delete after import", role: .destructive) { model.deleteAfterImport = true }
-        } message: {
-            Text("Files are deleted only after their copy is verified by checksum. This applies to this import only and can't be undone.")
-        }
-    }
-
-    // MARK: Mode
-
-    private var modePicker: some View {
-        Picker("", selection: $model.mode) {
-            Text("Since last import").tag(SelectionMode.sinceLastImport)
-            Text("Smart cluster").tag(SelectionMode.smartCluster)
-            Text("Date range").tag(SelectionMode.dateRange)
-            Text("All").tag(SelectionMode.all)
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var lastImported: Date? { app.currentRecord?.lastImportedCaptureDate }
@@ -65,40 +149,47 @@ struct ReviewView: View {
     private var modeNote: String {
         switch model.mode {
         case .sinceLastImport:
-            if let last = lastImported { return "Everything shot after your last import from this card (\(Fmt.dateTime(last)))." }
-            return "This card has never been imported, so this falls back to Smart cluster."
+            if let last = lastImported { return "Shot after \(Fmt.dateTime(last))" }
+            return "First import — using Smart cluster"
         case .smartCluster:
-            return "Starts at the newest file and walks back until there's a gap longer than \(Int(model.gapHours)) h between shots."
+            return "Walks back until a >\(Int(model.gapHours)) h gap"
         case .dateRange:
-            return "Pick any capture-date range."
+            return "Capture dates"
         case .all:
-            return "Everything on the card. Files already imported are deselected."
+            return "All files (duplicates deselected)"
         }
     }
 
-    private var modeRow: some View {
+    private var modeControlRow: some View {
         HStack(spacing: 8) {
-            Text(modeNote).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Spacer()
+            Text(modeNote)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 4)
             if model.mode == .smartCluster || (model.mode == .sinceLastImport && lastImported == nil) {
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     Text("Gap")
                     Slider(value: Binding(get: { model.gapHours }, set: { model.gapHours = $0 }),
                            in: 6...168, step: 6) { editing in
                         if !editing { app.updatePreferences { $0.clusterGapHours = model.gapHours } }
                     }
-                    .frame(width: 110)
-                    Text("\(Int(model.gapHours)) h").monospacedDigit()
+                    .controlSize(.small)
+                    .frame(width: 88)
+                    Text("\(Int(model.gapHours)) h").monospacedDigit().fontWeight(.medium)
                 }
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.system(size: 11)).foregroundStyle(.secondary)
             }
             if model.mode == .dateRange {
-                HStack(spacing: 6) {
-                    DatePicker("", selection: rangeBinding(start: true), displayedComponents: .date).labelsHidden()
-                    Text("–")
-                    DatePicker("", selection: rangeBinding(start: false), displayedComponents: .date).labelsHidden()
+                HStack(spacing: 4) {
+                    DatePicker("", selection: rangeBinding(start: true), displayedComponents: .date)
+                        .labelsHidden().controlSize(.small)
+                    Text("–").foregroundStyle(.secondary)
+                    DatePicker("", selection: rangeBinding(start: false), displayedComponents: .date)
+                        .labelsHidden().controlSize(.small)
                 }
-                .font(.caption)
+                .font(.system(size: 11))
             }
         }
     }
@@ -119,28 +210,6 @@ struct ReviewView: View {
     private func endOfDay(_ d: Date) -> Date {
         let cal = Calendar.current
         return (cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: d)) ?? d).addingTimeInterval(-1)
-    }
-
-    // MARK: Summary
-
-    private var summaryBox: some View {
-        let s = model.summary
-        return HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(summaryTitle(s)).font(.system(size: 15, weight: .semibold))
-                Text("\(Fmt.plural(s.photos, "photo")) · \(Fmt.plural(s.videos, "video")) · \(Fmt.bytes(s.bytes))")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-            Picker("", selection: $model.filter) {
-                Text("All").tag(MediaFilter.all)
-                Text("Photos").tag(MediaFilter.photos)
-                Text("Videos").tag(MediaFilter.videos)
-            }
-            .pickerStyle(.segmented).labelsHidden().frame(width: 190)
-        }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.12)))
     }
 
     private func summaryTitle(_ s: SelectionSummary) -> String {
@@ -171,65 +240,359 @@ struct ReviewView: View {
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 40)
+            .padding(.vertical, 60)
     }
 
-    // MARK: Footer
+    // MARK: Right Action Inspector Sidebar (276 pt)
 
-    private var footer: some View {
+    private var actionSidebar: some View {
         let _ = app.volumeGeneration
         let items = model.importItems
         let block = model.block
         let unavailable = destinationUnavailable
-        return VStack(alignment: .leading, spacing: 10) {
-            // Destination first: the existing-folder picker below lists folders in this destination.
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 3) {
-                    Text("Destination").font(.system(size: 11.5, weight: .semibold))
-                    Text("(remembered)").font(.system(size: 11.5))
-                }.foregroundStyle(.secondary)
-                destinationMenu
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        let hasPhotos = items.contains { $0.kind == .photo }
 
-            eventField
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            Text(treeText(items: items))
-                .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 9).padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.05)))
-
-            spaceRow(block: block)
-
-            if let e = app.importError {
-                Text(e).font(.caption).foregroundStyle(.red)
-            }
-
-            HStack {
-                Toggle("Eject card when done", isOn: Binding(get: { model.ejectWhenDone }, set: { v in
-                    model.ejectWhenDone = v
-                    app.updatePreferences { $0.ejectWhenDone = v }
-                }))
-                Toggle(isOn: Binding(get: { model.deleteAfterImport }, set: { v in
-                    if v { confirmDelete = true } else { model.deleteAfterImport = false }
-                })) {
-                    Text("Delete from card after import").foregroundStyle(model.deleteAfterImport ? Color.red : Color.primary)
+        return VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 13) {
+                    destinationSection(block: block, unavailable: unavailable, items: items)
+                    eventSection(items: items)
+                    if hasPhotos { photoTimeSection }
+                    if let e = app.importError {
+                        Text(e)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                Spacer()
+                .padding(.horizontal, 13).padding(.vertical, 12)
+            }
+
+            Divider()
+
+            // Pinned Bottom Action Dock
+            VStack(alignment: .leading, spacing: 9) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Toggle("Eject card when done", isOn: Binding(get: { model.ejectWhenDone }, set: { v in
+                        model.ejectWhenDone = v
+                        app.updatePreferences { $0.ejectWhenDone = v }
+                    }))
+                    Toggle(isOn: Binding(get: { model.deleteAfterImport }, set: { v in
+                        if v { confirmDelete = true } else { model.deleteAfterImport = false }
+                    })) {
+                        Text("Delete from card after import")
+                            .foregroundStyle(model.deleteAfterImport ? Color.red : Color.primary)
+                    }
+                }
+                .font(.system(size: 12))
+                .toggleStyle(.checkbox)
+
                 Button(action: attemptImport) {
-                    Text(items.isEmpty ? "Import" : "Import \(items.count)")
+                    Text(importButtonTitle(items: items, block: block, unavailable: unavailable))
+                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
                 .disabled(block == .nothingSelected || block == .noDestination || isSpaceBlock(block) || existingUnchosen || unavailable)
             }
-            .font(.system(size: 12.5))
-            .toggleStyle(.checkbox)
+            .padding(.horizontal, 13).padding(.vertical, 11)
+        }
+        .frame(width: 276)
+        .frame(maxHeight: .infinity)
+        .background(Color.primary.opacity(0.025))
+    }
+
+    private func importButtonTitle(items: [MediaItem], block: ImportBlock?, unavailable: Bool) -> String {
+        if unavailable { return "Destination Unavailable" }
+        if isSpaceBlock(block) { return "Insufficient Space" }
+        if items.isEmpty { return "Import" }
+        return "Import \(Fmt.plural(items.count, "File"))"
+    }
+
+    // MARK: Sidebar 1 — Destination + Embedded Space Bar
+
+    private func destinationSection(block: ImportBlock?, unavailable: Bool, items: [MediaItem]) -> some View {
+        let dest = model.destination
+        let free = unavailable ? nil : model.destinationAvailableBytes
+        let required = ImportPlanner.requiredBytes(items)
+        let need = required + Int64((Double(required) * SpaceChecker.margin).rounded(.up))
+        let spaceBad = isSpaceBlock(block)
+        let name = dest?.lastPathComponent ?? "destination"
+
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                sectionLabel("Destination")
+                Spacer()
+                Text("remembered").font(.system(size: 10.5)).foregroundStyle(.tertiary)
+            }
+
+            Menu {
+                if let dest {
+                    Button("✓ \(dest.lastPathComponent)") {}
+                    Divider()
+                }
+                Button("Choose folder…") {
+                    if let url = app.chooseFolder(startingAt: unavailable ? nil : model.destination) {
+                        app.setDestination(url, for: model)
+                    }
+                    app.showPopover()
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Image(systemName: unavailable ? "exclamationmark.triangle.fill" : "folder.fill")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(unavailable ? Color.orange : Color.accentColor)
+                        Text(dest?.lastPathComponent ?? "Choose a folder…")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer(minLength: 4)
+                        if unavailable {
+                            Text("Unavailable")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.red)
+                        } else if let free {
+                            Text("\(Fmt.bytes(free)) free")
+                                .font(.system(size: 11))
+                                .foregroundStyle(spaceBad ? Color.red : Color.secondary)
+                        }
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if let free, !unavailable {
+                        GeometryReader { g in
+                            let ratio = free > 0 ? min(1, Double(need) / Double(free)) : 1
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.primary.opacity(0.08))
+                                Capsule().fill(spaceBad ? Color.red : Color.green)
+                                    .frame(width: max(ratio > 0 ? 4 : 0, g.size.width * ratio))
+                            }
+                        }
+                        .frame(height: 4)
+                    }
+                }
+                .padding(.horizontal, 9).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke((unavailable || spaceBad) ? Color.red.opacity(0.55) : Color.primary.opacity(0.14)))
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+
+            if block == .noDestination {
+                Text("Choose a destination folder to continue.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            } else if unavailable {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                    Text("“\(name)” is unavailable. Reconnect the drive or choose another folder.")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.system(size: 11)).foregroundStyle(.red)
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Color.red.opacity(0.1)))
+            } else if case let .insufficientSpace(short)? = block {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "xmark.octagon.fill")
+                    Text("Need \(Fmt.bytes(short)) more on \(name). Choose another drive or deselect files.")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.system(size: 11)).foregroundStyle(.red)
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Color.red.opacity(0.1)))
+            }
         }
     }
+
+    // MARK: Sidebar 2 — Event (New / Existing + Recent Chip + Path Pill)
+
+    private var isExisting: Bool {
+        if case .existing = model.target { return true }
+        return wantsExisting
+    }
+
+    private func eventSection(items: [MediaItem]) -> some View {
+        let folder = existingUnchosen ? "(choose an event folder)" : model.folderPreview
+        let fullTree = ImportPlanner.treePreview(destinationPath: model.destination?.path, folderName: folder, items: items)
+        let photoCount = items.filter { $0.kind == .photo }.count
+        let videoCount = items.count - photoCount
+        let sidecarCount = items.reduce(0) { $0 + $1.sidecars.count }
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                sectionLabel("Event")
+                Spacer()
+                Picker("", selection: Binding(get: { isExisting }, set: { existing in
+                    if existing {
+                        wantsExisting = true
+                        nameError = false
+                        if let first = model.suggestedExisting ?? model.existingFolders.first {
+                            model.target = .existing(first.name)
+                        }
+                    } else {
+                        wantsExisting = false
+                        model.target = .newEvent
+                    }
+                })) {
+                    Text("New").tag(false)
+                    Text("Existing").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.mini)
+                .frame(width: 116)
+            }
+
+            if isExisting {
+                if model.existingFolders.isEmpty {
+                    Text("No event folders in \(model.destination?.lastPathComponent ?? "the destination") yet.")
+                        .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                        .padding(.vertical, 3)
+                } else {
+                    Picker("", selection: Binding<String>(get: {
+                        if case let .existing(name) = model.target { return name }
+                        return ""
+                    }, set: { name in
+                        model.target = .existing(name)
+                    })) {
+                        if case .newEvent = model.target { Text("Choose a folder…").tag("") }
+                        ForEach(model.existingFolders, id: \.name) { f in
+                            Text("\(f.name) · \(Fmt.ago(f.modified))").tag(f.name)
+                        }
+                    }
+                    .labelsHidden()
+                }
+            } else {
+                TextField(nameError ? "Event name is required" : "e.g. Hokkaido Trip", text: $model.eventName)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($nameFocused)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.red, lineWidth: nameError ? 2 : 0))
+                    .onSubmit { attemptImport() }
+                    .onChange(of: model.eventName) { _, v in
+                        if !ImportPlanner.sanitize(v).isEmpty { nameError = false }
+                    }
+                if nameError {
+                    Text("Enter an event name (letters or numbers required).")
+                        .font(.system(size: 11)).foregroundStyle(.red)
+                }
+                if let suggestion = model.suggestedExisting {
+                    Button {
+                        wantsExisting = true
+                        nameError = false
+                        model.target = .existing(suggestion.name)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "plus.rectangle.on.folder")
+                            Text("Add to \(suggestion.name) (\(Fmt.ago(suggestion.modified)))")
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(Capsule().fill(Color.accentColor.opacity(0.14)))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Import this card into the folder you used most recently")
+                }
+            }
+
+            // Compact Live Path Preview Pill (hover for full folder tree)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Image(systemName: "folder")
+                        .font(.system(size: 10)).foregroundStyle(.secondary)
+                    Text(folder + "/")
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Text(compactSubfolderLine(photos: photoCount, videos: videoCount, sidecars: sidecarCount))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.05)))
+            .help(fullTree)
+        }
+        .onChange(of: model.destination) { _, _ in wantsExisting = false }
+    }
+
+    private func compactSubfolderLine(photos: Int, videos: Int, sidecars: Int) -> String {
+        if photos == 0 && videos == 0 { return "No files selected" }
+        var parts: [String] = []
+        if photos > 0 { parts.append("Photos (\(photos))") }
+        if videos > 0 { parts.append("Videos (\(videos))") }
+        if sidecars > 0 { parts.append("+\(sidecars) sidecar\(sidecars == 1 ? "" : "s")") }
+        return parts.joined(separator: " · ")
+    }
+
+    // MARK: Sidebar 3 — Photo Time
+
+    private var photoTimeSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                sectionLabel("Photo Time")
+                Spacer()
+                Button(model.photoOffset != 0 ? "\(TimeOffsetAdvisor.format(model.photoOffset)) · Edit…" : "Adjust…") {
+                    app.showTimeSheet = true
+                }
+                .controlSize(.small)
+            }
+
+            if let sug = model.suggestedOffset, model.photoOffset == 0,
+               let photo = firstOffsetPhoto, let cam = photo.cameraUTCOffsetSeconds {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        Text("Camera UTC\(TimeOffsetAdvisor.format(TimeInterval(cam))) vs \(Fmt.zoneLabel(model.targetTimeZone, at: photo.captureDate)).")
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.system(size: 11))
+                    Button("Apply \(TimeOffsetAdvisor.format(sug))") { model.setManualOffset(sug) }
+                        .controlSize(.small)
+                        .frame(maxWidth: .infinity)
+                }
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.14)))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.orange.opacity(0.32)))
+            } else if model.photoOffset != 0 {
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
+                    Text("Shifting copies by \(TimeOffsetAdvisor.format(model.photoOffset))\(model.anchor != nil ? " (anchored)" : "")")
+                        .lineLimit(1).truncationMode(.tail)
+                }
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+            } else {
+                Text("No time shift (camera clock kept)")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var firstOffsetPhoto: MediaItem? {
+        model.importItems.first { $0.kind == .photo && $0.cameraUTCOffsetSeconds != nil }
+    }
+
+    private func sectionLabel(_ title: String) -> some View {
+        Text(title.uppercased())
+            .font(.system(size: 10.5, weight: .bold))
+            .kerning(0.4)
+            .foregroundStyle(.secondary)
+    }
+
+    // MARK: Validation Helpers
 
     private func isSpaceBlock(_ b: ImportBlock?) -> Bool {
         if case .insufficientSpace = b { return true } else { return false }
@@ -255,240 +618,6 @@ struct ReviewView: View {
         guard model.canImport else { return }
         app.startImport(model)
     }
-
-    // MARK: Event field (rev 3)
-
-    private var isExisting: Bool {
-        if case .existing = model.target { return true }
-        return wantsExisting
-    }
-
-    private var eventField: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Picker("", selection: Binding(get: { isExisting }, set: { existing in
-                if existing {
-                    wantsExisting = true
-                    nameError = false
-                    if let first = model.suggestedExisting ?? model.existingFolders.first {
-                        model.target = .existing(first.name)
-                    }
-                } else {
-                    wantsExisting = false
-                    model.target = .newEvent
-                }
-            })) {
-                Text("New event").tag(false)
-                Text("Add to existing").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .controlSize(.small)
-
-            if isExisting {
-                existingPicker
-            } else {
-                Text("Event name").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.secondary)
-                TextField(nameError ? "Event name is required" : "e.g. Hokkaido Trip", text: $model.eventName)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($nameFocused)
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.red, lineWidth: nameError ? 2 : 0))
-                    .onSubmit { attemptImport() }
-                    .onChange(of: model.eventName) { _, v in
-                        if !ImportPlanner.sanitize(v).isEmpty { nameError = false }
-                    }
-                if nameError {
-                    Text("Enter an event name (letters or numbers required).")
-                        .font(.caption).foregroundStyle(.red)
-                }
-                if let suggestion = model.suggestedExisting {
-                    Button {
-                        wantsExisting = true
-                        nameError = false
-                        model.target = .existing(suggestion.name)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "plus.rectangle.on.folder")
-                            Text("Add to \(suggestion.name) (updated \(Fmt.ago(suggestion.modified)))").lineLimit(1)
-                        }
-                        .font(.system(size: 11.5))
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Capsule().fill(Color.accentColor.opacity(0.14)))
-                    }
-                    .buttonStyle(.plain)
-                    .help("Import this card into the folder you used most recently")
-                }
-            }
-        }
-        .onChange(of: model.destination) { _, _ in wantsExisting = false }
-    }
-
-    @ViewBuilder private var existingPicker: some View {
-        Text("Event folder").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.secondary)
-        if model.existingFolders.isEmpty {
-            Text("No event folders in \(model.destination?.lastPathComponent ?? "the destination") yet.")
-                .font(.caption).foregroundStyle(.secondary)
-                .padding(.vertical, 4)
-        } else {
-            Picker("", selection: Binding<String>(get: {
-                if case let .existing(name) = model.target { return name }
-                return ""
-            }, set: { name in
-                model.target = .existing(name)
-            })) {
-                if case .newEvent = model.target { Text("Choose a folder…").tag("") }
-                ForEach(model.existingFolders, id: \.name) { folder in
-                    Text("\(folder.name) · updated \(Fmt.ago(folder.modified))").tag(folder.name)
-                }
-            }
-            .labelsHidden()
-        }
-    }
-
-    private var destinationMenu: some View {
-        let _ = app.volumeGeneration
-        let dest = model.destination
-        let unavailable = destinationUnavailable
-        let free = unavailable ? nil : model.destinationAvailableBytes
-        return Menu {
-            if let dest {
-                Button("✓ \(dest.lastPathComponent)") {}
-                Divider()
-            }
-            Button("Choose folder…") {
-                if let url = app.chooseFolder(startingAt: unavailable ? nil : model.destination) {
-                    app.setDestination(url, for: model)
-                }
-                app.showPopover()
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: unavailable ? "exclamationmark.triangle" : "folder")
-                    .foregroundStyle(unavailable ? Color.orange : Color.primary)
-                Text(dest?.lastPathComponent ?? "Choose a folder…")
-                    .fontWeight(.semibold)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer()
-                if unavailable {
-                    Text("Unavailable")
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                } else if let free {
-                    Text("\(Fmt.bytes(free)) free")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 9).padding(.vertical, 6)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .controlBackgroundColor)))
-            .overlay(RoundedRectangle(cornerRadius: 7).stroke(unavailable ? Color.red.opacity(0.5) : Color.primary.opacity(0.15)))
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-    }
-
-    private func treeText(items: [MediaItem]) -> String {
-        let folder = existingUnchosen ? "(choose an event folder)" : model.folderPreview
-        return ImportPlanner.treePreview(destinationPath: model.destination?.path, folderName: folder, items: items)
-    }
-
-    @ViewBuilder private func spaceRow(block: ImportBlock?) -> some View {
-        let _ = app.volumeGeneration
-        let required = ImportPlanner.requiredBytes(model.importItems)
-        let need = required + Int64((Double(required) * SpaceChecker.margin).rounded(.up))
-        let free = model.destinationAvailableBytes
-        let name = model.destination?.lastPathComponent ?? "destination"
-        if block == .noDestination {
-            Text("Choose a destination folder to continue.").font(.caption).foregroundStyle(.secondary)
-        } else if destinationUnavailable {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                Text("Destination folder “\(name)” is unavailable. Reconnect the drive or choose another folder.")
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .font(.caption).foregroundStyle(.red)
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.red.opacity(0.1)))
-        } else if let free {
-            let ok = !isSpaceBlock(block)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(ok ? "✓ Enough space on \(name)" : "✕ Not enough space on \(name)")
-                    Spacer()
-                    Text("needs \(Fmt.bytes(need)) of \(Fmt.bytes(free)) free").foregroundStyle(.secondary)
-                }
-                .font(.caption)
-                GeometryReader { g in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.primary.opacity(0.06))
-                        Capsule().fill(ok ? Color.green : Color.red)
-                            .frame(width: g.size.width * min(1, free > 0 ? Double(need) / Double(free) : 1))
-                    }
-                }
-                .frame(height: 6)
-            }
-            if case let .insufficientSpace(short)? = block {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "xmark.octagon.fill")
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Import blocked. You need \(Fmt.bytes(short)) more on \(name).").fontWeight(.semibold)
-                        Text("Choose another destination or deselect some files. Nothing has been copied.")
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-                .font(.caption).foregroundStyle(.red)
-                .padding(.horizontal, 10).padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.red.opacity(0.1)))
-            }
-        }
-    }
-
-    // MARK: Time card
-
-    private var timeCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text("Adjust photo time").font(.system(size: 12.5, weight: .semibold))
-                if model.photoOffset != 0 {
-                    Text(TimeOffsetAdvisor.format(model.photoOffset)).foregroundStyle(Color.accentColor).fontWeight(.semibold)
-                    if model.anchor != nil { Text("· anchored to phone photo").font(.caption).foregroundStyle(.secondary) }
-                } else {
-                    Text("off").foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("Adjust…") { app.showTimeSheet = true }.controlSize(.small)
-            }
-            if let sug = model.suggestedOffset, model.photoOffset == 0,
-               let photo = firstOffsetPhoto, let cam = photo.cameraUTCOffsetSeconds {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle")
-                    Text("The camera clock is on UTC\(TimeOffsetAdvisor.format(TimeInterval(cam))), but photos were taken in \(Fmt.zoneLabel(model.targetTimeZone, at: photo.captureDate)).")
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 4)
-                    Button("Use \(TimeOffsetAdvisor.format(sug))") { model.setManualOffset(sug) }
-                        .controlSize(.small)
-                        .fixedSize()
-                }
-                .font(.caption)
-                .padding(.horizontal, 9).padding(.vertical, 7)
-                .background(RoundedRectangle(cornerRadius: 7).fill(Color.orange.opacity(0.14)))
-            }
-        }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.1)))
-    }
-
-    private var firstOffsetPhoto: MediaItem? {
-        model.importItems.first { $0.kind == .photo && $0.cameraUTCOffsetSeconds != nil }
-    }
 }
 
 // MARK: Day section
@@ -513,7 +642,7 @@ struct DaySection: View {
                     .buttonStyle(.link)
                 }
                 .font(.caption)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 4)], spacing: 4) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 5)], spacing: 5) {
                     ForEach(visible) { item in
                         ThumbCell(item: item, selected: model.selectedIDs.contains(item.id),
                                   imported: model.alreadyImported.contains(item.id))

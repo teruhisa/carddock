@@ -32,17 +32,17 @@ enum Phase {
 /// Owns app state and the AppKit pieces. SwiftUI views read and call into it.
 @MainActor @Observable
 final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDelegate {
-    var phase: Phase = .idle
-    var showingSettings = false
-    var preferences: Preferences
-    var scanError: String?
+    var phase: Phase = .idle { didSet { syncPopoverSize() } }
+    var showingSettings = false { didSet { syncPopoverSize() } }
+    var preferences: Preferences { didSet { syncPopoverSize() } }
+    var scanError: String? { didSet { syncPopoverSize() } }
     var importError: String?
     var currentRecord: CardRecord?
     var currentCard: MountedCard?
     var showTimeSheet = false
     var googleStatus: String?
     var googleBusy = false
-    var volumeGeneration = 0
+    var volumeGeneration = 0 { didSet { syncPopoverSize() } }
 
     @ObservationIgnored let googleConfig: GoogleConfig?
     @ObservationIgnored private(set) var googleAuth: GoogleAuth?
@@ -81,7 +81,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
 
         popover.behavior = .transient
         popover.animates = true
-        popover.contentSize = NSSize(width: 560, height: 740)
+        popover.contentSize = preferredPopoverSize
         popover.contentViewController = NSHostingController(rootView: PanelView(app: self))
 
         let center = NSWorkspace.shared.notificationCenter
@@ -133,9 +133,11 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         let name = v?.volumeLocalizedName ?? v?.volumeName ?? url.lastPathComponent
         let cardBefore = coordinator.currentCard
         coordinator.volumeDidMount(url: url, uuid: uuid, name: name, isRemovable: removable)
-        if coordinator.currentCard == cardBefore, case .review(let model) = phase {
+        if coordinator.currentCard == cardBefore {
             volumeGeneration &+= 1
-            model.reloadExistingFolders()
+            if case .review(let model) = phase {
+                model.reloadExistingFolders()
+            }
         }
     }
 
@@ -146,9 +148,11 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
             if case .idle = phase {
                 scanMountedVolumes(excluding: url)
             }
-        } else if coordinator.currentCard == cardBefore, case .review(let model) = phase {
+        } else if coordinator.currentCard == cardBefore {
             volumeGeneration &+= 1
-            model.reloadExistingFolders()
+            if case .review(let model) = phase {
+                model.reloadExistingFolders()
+            }
         }
     }
 
@@ -244,7 +248,45 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         }
     }
 
-    // MARK: Popover
+    // MARK: Popover & Dynamic Sizing
+
+    var idleRecentFolders: [EventFolder] {
+        let _ = volumeGeneration
+        guard let path = preferences.destinationPath else { return [] }
+        let url = URL(fileURLWithPath: path, isDirectory: true)
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else { return [] }
+        return Array(EventFolders.list(under: url).prefix(3))
+    }
+
+    var preferredPopoverSize: NSSize {
+        if showingSettings {
+            return NSSize(width: 520, height: 590)
+        }
+        switch phase {
+        case .idle:
+            let recentCount = idleRecentFolders.count
+            let base: CGFloat = 176
+            let statusExtra: CGFloat = scanError != nil ? 68 : 26
+            let recentExtra: CGFloat = recentCount > 0 ? CGFloat(24 + recentCount * 30) : 0
+            return NSSize(width: 360, height: base + statusExtra + recentExtra)
+        case .scanning:
+            return NSSize(width: 360, height: 180)
+        case .review:
+            return NSSize(width: 680, height: 580)
+        case .copying:
+            return NSSize(width: 460, height: 310)
+        case .done:
+            return NSSize(width: 420, height: 290)
+        }
+    }
+
+    private func syncPopoverSize() {
+        let target = preferredPopoverSize
+        if popover.contentSize != target {
+            popover.contentSize = target
+        }
+    }
 
     @objc func togglePopover(_ sender: Any?) {
         if popover.isShown { popover.performClose(sender) } else { showPopover() }
@@ -252,11 +294,28 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
 
     func showPopover() {
         guard let button = statusItem.item.button else { return }
+        syncPopoverSize()
         NSApp.activate(ignoringOtherApps: true)
         if !popover.isShown {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }
         popover.contentViewController?.view.window?.makeKey()
+    }
+
+    func chooseDefaultDestination() {
+        let currentURL = preferences.destinationPath.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        var isDir: ObjCBool = false
+        let start = currentURL.flatMap {
+            FileManager.default.fileExists(atPath: $0.path, isDirectory: &isDir) && isDir.boolValue ? $0 : nil
+        }
+        if let url = chooseFolder(startingAt: start) {
+            if case .review(let m) = phase {
+                setDestination(url, for: m)
+            } else {
+                updatePreferences { $0.destinationPath = url.path }
+            }
+        }
+        showPopover()
     }
 
     func closePopover() { popover.performClose(nil) }
