@@ -99,9 +99,16 @@ public final class ImportEngine: @unchecked Sendable {
         if let existing = request.existingFolderName {
             // R49: existing folder, used exactly; no date prefix, eventName ignored.
             guard !items.isEmpty else { throw ImportError.nothingSelected }
+            guard !existing.isEmpty,
+                  existing != ".",
+                  existing != "..",
+                  !existing.contains("/"),
+                  !existing.contains("\\") else {
+                throw ImportError.existingFolderMissing
+            }
             var isDir: ObjCBool = false
             let url = request.destinationRoot.appendingPathComponent(existing, isDirectory: true)
-            guard !existing.isEmpty, fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else {
+            guard fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else {
                 throw ImportError.existingFolderMissing
             }
             folder = existing
@@ -213,6 +220,7 @@ public final class ImportEngine: @unchecked Sendable {
 public enum ProgressFormatter {
     public static func remaining(bytesDone: Int64, bytesTotal: Int64, elapsed: TimeInterval) -> TimeInterval? {
         guard bytesDone > 0 else { return nil }
+        guard elapsed > 0, bytesTotal > bytesDone else { return 0 }
         return elapsed * Double(bytesTotal - bytesDone) / Double(bytesDone)
     }
 }

@@ -315,4 +315,49 @@ struct QARegressionTests {
         }
         #expect(try Data(contentsOf: u) == before)
     }
+
+    @Test("QA-011 ImportEngine rejects path traversal and nested paths in existingFolderName without touching disk")
+    func existingFolderRejectsPathTraversal() async throws {
+        let f = try EngineFixture.make()
+        let parent = try Fx.tempDir()
+        let dest = parent.appendingPathComponent("dest", isDirectory: true)
+        let sibling = parent.appendingPathComponent("parent", isDirectory: true)
+        let nested = dest.appendingPathComponent("nested/folder", isDirectory: true)
+        let fm = FileManager.default
+        try fm.createDirectory(at: dest, withIntermediateDirectories: true)
+        try fm.createDirectory(at: sibling, withIntermediateDirectories: true)
+        try fm.createDirectory(at: nested, withIntermediateDirectories: true)
+
+        let invalidNames = ["..", ".", "../parent", "nested/folder", "nested\\folder", ""]
+        for badName in invalidNames {
+            let req = ImportRequest(
+                items: f.items,
+                destinationRoot: dest,
+                eventName: "",
+                calendar: Fx.utcCal,
+                existingFolderName: badName
+            )
+            await #expect(throws: ImportError.existingFolderMissing, "Expected rejection for '\(badName)'") {
+                _ = try await ImportEngine(availableBytes: { _ in 1 << 40 }).run(req)
+            }
+        }
+
+        // Neither parent, sibling, dest, nor nested subdirectories should have been modified.
+        #expect(Set(try fm.contentsOfDirectory(atPath: parent.path)) == ["dest", "parent"])
+        #expect(try fm.contentsOfDirectory(atPath: sibling.path).isEmpty)
+        #expect(try fm.contentsOfDirectory(atPath: dest.path) == ["nested"])
+        #expect(try fm.contentsOfDirectory(atPath: nested.path).isEmpty)
+    }
+
+    @Test("QA-011 ProgressFormatter.remaining clamps negative durations to zero while preserving normal estimates")
+    func progressFormatterClampsNegativeRemaining() {
+        #expect(ProgressFormatter.remaining(bytesDone: 150, bytesTotal: 100, elapsed: 10) == 0)
+        #expect(ProgressFormatter.remaining(bytesDone: 25, bytesTotal: 100, elapsed: -5) == 0)
+        #expect(ProgressFormatter.remaining(bytesDone: 150, bytesTotal: 100, elapsed: -5) == 0)
+        #expect(ProgressFormatter.remaining(bytesDone: 0, bytesTotal: 100, elapsed: 10) == nil)
+        #expect(ProgressFormatter.remaining(bytesDone: -10, bytesTotal: 100, elapsed: 10) == nil)
+        #expect(ProgressFormatter.remaining(bytesDone: 25, bytesTotal: 100, elapsed: 10) == 30)
+        #expect(ProgressFormatter.remaining(bytesDone: 50, bytesTotal: 200, elapsed: 12) == 36)
+        #expect(ProgressFormatter.remaining(bytesDone: 100, bytesTotal: 100, elapsed: 10) == 0)
+    }
 }
