@@ -168,6 +168,11 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     func cardRemoved(volumeURL: URL) {
         Thumbnails.shared.clear()
         switch phase {
+        case .idle:
+            scanError = nil
+            if let card = currentCard, Self.sameVolume(card.volumeURL, volumeURL) {
+                currentCard = nil
+            }
         case .scanning, .review:
             duplicateRefreshTask?.cancel()
             duplicateRefreshTask = nil
@@ -178,7 +183,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
             if let card = currentCard, Self.sameVolume(card.volumeURL, volumeURL) {
                 currentCard = nil
             }
-        default:
+        case .copying:
             break
         }
         if let pending = pendingCard, Self.sameVolume(pending.volumeURL, volumeURL) {
@@ -224,8 +229,11 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
                                                availableBytes: { url in try? SpaceChecker.availableBytes(at: URL(fileURLWithPath: url.path)) })
                 self.phase = .review(model)
             case .failure(let error):
-                self.scanError = error.localizedDescription
+                self.scanError = "Could not read \(card.name): \(error.localizedDescription)"
                 self.phase = .idle
+                self.currentCard = nil
+                self.currentRecord = nil
+                self.statusItem.setBadge(false)
             }
         }
     }

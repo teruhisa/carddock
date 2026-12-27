@@ -107,16 +107,27 @@ struct IdleView: View {
     @Bindable var app: AppController
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("No card mounted. Insert an SD card and this panel opens automatically.")
-                .foregroundStyle(.secondary)
             if let e = app.scanError {
-                Text("Could not read the card: \(e)").foregroundStyle(.red).font(.callout)
+                Text(e)
+                    .foregroundStyle(.red)
+                    .font(.callout)
+                Text("If macOS blocked access to the card, allow Removable Volumes in System Settings → Privacy & Security, then retry.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("Retry scan") {
+                    app.scanMountedVolumes()
+                }
+                .buttonStyle(.bordered)
+                .padding(.top, 4)
+            } else {
+                Text("No card mounted. Insert an SD card and this panel opens automatically.")
+                    .foregroundStyle(.secondary)
+                Button("Scan for cards") {
+                    app.scanMountedVolumes()
+                }
+                .buttonStyle(.bordered)
+                .padding(.top, 4)
             }
-            Button(app.scanError != nil ? "Retry scan" : "Scan for cards") {
-                app.scanMountedVolumes()
-            }
-            .buttonStyle(.bordered)
-            .padding(.top, 4)
             Spacer()
         }
         .padding(14)
