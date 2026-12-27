@@ -42,6 +42,38 @@ public enum ImportPlanner {
         items.reduce(0) { $0 + $1.totalBytes }
     }
 
+    public static func treePreview(destinationPath: String?, folderName: String, items: [MediaItem]) -> String {
+        let root = destinationPath ?? "(no destination)"
+        let rootLine = root.hasSuffix("/") ? root : "\(root)/"
+        let photoItems = items.filter { $0.kind == .photo }
+        let videoItems = items.filter { $0.kind == .video }
+        let photoSidecars = photoItems.reduce(0) { $0 + $1.sidecars.count }
+        let videoSidecars = videoItems.reduce(0) { $0 + $1.sidecars.count }
+
+        func countLabel(files: Int, sidecars: Int) -> String {
+            let base = "\(files) \(files == 1 ? "file" : "files")"
+            guard sidecars > 0 else { return base }
+            return "\(base) + \(sidecars) \(sidecars == 1 ? "sidecar" : "sidecars")"
+        }
+
+        var lines = [
+            rootLine,
+            "└─ \(folderName)/",
+        ]
+        switch (photoItems.isEmpty, videoItems.isEmpty) {
+        case (false, false):
+            lines.append("   ├─ Photos/  \(countLabel(files: photoItems.count, sidecars: photoSidecars))")
+            lines.append("   └─ Videos/  \(countLabel(files: videoItems.count, sidecars: videoSidecars))")
+        case (false, true):
+            lines.append("   └─ Photos/  \(countLabel(files: photoItems.count, sidecars: photoSidecars))")
+        case (true, false):
+            lines.append("   └─ Videos/  \(countLabel(files: videoItems.count, sidecars: videoSidecars))")
+        case (true, true):
+            lines.append("   └─ (no files selected)")
+        }
+        return lines.joined(separator: "\n")
+    }
+
     public static func uniqueDestination(for url: URL, fileManager: FileManager = .default) -> URL {
         guard fileManager.fileExists(atPath: url.path) else { return url }
         let dir = url.deletingLastPathComponent()

@@ -10,7 +10,7 @@ struct PanelView: View {
             Divider()
             content
         }
-        .frame(width: 560, height: 680)
+        .frame(width: 560, height: 740)
         .overlay {
             if app.showTimeSheet, case .review(let model) = app.phase {
                 ModalBackdrop { TimeSheetView(app: app, model: model) }

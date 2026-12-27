@@ -74,7 +74,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
 
         popover.behavior = .transient
         popover.animates = true
-        popover.contentSize = NSSize(width: 560, height: 680)
+        popover.contentSize = NSSize(width: 560, height: 740)
         popover.contentViewController = NSHostingController(rootView: PanelView(app: self))
 
         let center = NSWorkspace.shared.notificationCenter

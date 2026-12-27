@@ -1,0 +1,120 @@
+import Testing
+import Foundation
+@testable import CardImportCore
+
+struct QARegressionTests {
+    private func sidecar(_ name: String) -> Sidecar {
+        Sidecar(url: URL(fileURLWithPath: "/Volumes/CARD").appendingPathComponent(name), size: 32)
+    }
+
+    @Test("QA-001 treePreview renders actual sidecar counts with singular/plural grammar")
+    func treePreviewCountsAndSidecars() {
+        let p1 = Fx.item("p1.JPG", .photo, "2026-11-28 10:00:00")
+        let p2 = Fx.item("p2.JPG", .photo, "2026-11-28 10:01:00", sidecars: [sidecar("p2.XMP")])
+        let v1 = Fx.item("v1.MP4", .video, "2026-11-28 10:02:00")
+        let v2 = Fx.item("v2.MP4", .video, "2026-11-28 10:03:00", sidecars: [sidecar("v2.XML"), sidecar("v2.SRT")])
+
+        // Both photos and videos without sidecars, singular grammar.
+        let singular = ImportPlanner.treePreview(
+            destinationPath: "/Users/teruhisa/Desktop",
+            folderName: "2026-11-28 Hokkaido Trip",
+            items: [p1, v1]
+        )
+        #expect(singular == """
+        /Users/teruhisa/Desktop/
+        └─ 2026-11-28 Hokkaido Trip/
+           ├─ Photos/  1 file
+           └─ Videos/  1 file
+        """)
+
+        // Both photos and videos with sidecars, singular and plural sidecar grammar.
+        let withSidecars = ImportPlanner.treePreview(
+            destinationPath: "/Users/teruhisa/Desktop",
+            folderName: "2026-11-28 Hokkaido Trip",
+            items: [p1, p2, v1, v2]
+        )
+        #expect(withSidecars == """
+        /Users/teruhisa/Desktop/
+        └─ 2026-11-28 Hokkaido Trip/
+           ├─ Photos/  2 files + 1 sidecar
+           └─ Videos/  2 files + 2 sidecars
+        """)
+    }
+
+    @Test("QA-001 treePreview omits empty subfolders and handles zero selection")
+    func treePreviewSubfolderBranches() {
+        let p1 = Fx.item("p1.JPG", .photo, "2026-11-28 10:00:00")
+        let v1 = Fx.item("v1.MP4", .video, "2026-11-28 10:02:00", sidecars: [sidecar("v1.XML")])
+
+        let photosOnly = ImportPlanner.treePreview(
+            destinationPath: "/Users/teruhisa/Desktop",
+            folderName: "2026-11-28 Trip",
+            items: [p1]
+        )
+        #expect(photosOnly == """
+        /Users/teruhisa/Desktop/
+        └─ 2026-11-28 Trip/
+           └─ Photos/  1 file
+        """)
+
+        let videosOnly = ImportPlanner.treePreview(
+            destinationPath: "/Users/teruhisa/Desktop",
+            folderName: "2026-11-28 Trip",
+            items: [v1]
+        )
+        #expect(videosOnly == """
+        /Users/teruhisa/Desktop/
+        └─ 2026-11-28 Trip/
+           └─ Videos/  1 file + 1 sidecar
+        """)
+
+        let empty = ImportPlanner.treePreview(
+            destinationPath: "/Users/teruhisa/Desktop",
+            folderName: "2026-11-28 Trip",
+            items: []
+        )
+        #expect(empty == """
+        /Users/teruhisa/Desktop/
+        └─ 2026-11-28 Trip/
+           └─ (no files selected)
+        """)
+    }
+
+    @Test("QA-001 treePreview handles unchosen existing folder and nil or root destination")
+    func treePreviewEdgeCases() {
+        let p1 = Fx.item("p1.JPG", .photo, "2026-11-28 10:00:00")
+
+        let unchosen = ImportPlanner.treePreview(
+            destinationPath: "/Users/teruhisa/Desktop",
+            folderName: "(choose an event folder)",
+            items: [p1]
+        )
+        #expect(unchosen == """
+        /Users/teruhisa/Desktop/
+        └─ (choose an event folder)/
+           └─ Photos/  1 file
+        """)
+
+        let noDest = ImportPlanner.treePreview(
+            destinationPath: nil,
+            folderName: "2026-11-28 Event name",
+            items: [p1]
+        )
+        #expect(noDest == """
+        (no destination)/
+        └─ 2026-11-28 Event name/
+           └─ Photos/  1 file
+        """)
+
+        let rootDest = ImportPlanner.treePreview(
+            destinationPath: "/",
+            folderName: "2026-11-28 Event name",
+            items: [p1]
+        )
+        #expect(rootDest == """
+        /
+        └─ 2026-11-28 Event name/
+           └─ Photos/  1 file
+        """)
+    }
+}

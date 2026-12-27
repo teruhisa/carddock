@@ -16,6 +16,7 @@ struct ReviewView: View {
                     modePicker
                     modeRow
                     summaryBox
+                    if model.importItems.contains(where: { $0.kind == .photo }) { timeCard }
                     ForEach(model.dayGroups, id: \.day) { group in
                         DaySection(model: model, group: group)
                     }
@@ -141,12 +142,8 @@ struct ReviewView: View {
 
     private var footer: some View {
         let items = model.importItems
-        let photos = items.filter { $0.kind == .photo }.count
-        let videos = items.count - photos
         let block = model.block
         return VStack(alignment: .leading, spacing: 10) {
-            if photos > 0 { timeCard }
-
             // Destination first: the existing-folder picker below lists folders in this destination.
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 3) {
@@ -160,8 +157,9 @@ struct ReviewView: View {
             eventField
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            Text(treeText(photos: photos, videos: videos))
+            Text(treeText(items: items))
                 .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 9).padding(.vertical, 6)
                 .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.05)))
@@ -298,8 +296,10 @@ struct ReviewView: View {
         let dest = model.destination
         let free = dest.flatMap { try? SpaceChecker.availableBytes(at: $0) }
         return Menu {
-            if let dest { Button("✓ \(dest.lastPathComponent)") {} }
-            Divider()
+            if let dest {
+                Button("✓ \(dest.lastPathComponent)") {}
+                Divider()
+            }
             Button("Choose folder…") {
                 if let url = app.chooseFolder(startingAt: model.destination) {
                     model.destination = url
@@ -308,26 +308,36 @@ struct ReviewView: View {
                 app.showPopover()
             }
         } label: {
-            HStack {
+            HStack(spacing: 6) {
                 Image(systemName: "folder")
-                Text(dest?.lastPathComponent ?? "Choose a folder…").fontWeight(.semibold)
+                Text(dest?.lastPathComponent ?? "Choose a folder…")
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
                 Spacer()
-                if let free { Text("\(Fmt.bytes(free)) free").font(.caption).foregroundStyle(.secondary) }
+                if let free {
+                    Text("\(Fmt.bytes(free)) free")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
             }
+            .padding(.horizontal, 9).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .controlBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.primary.opacity(0.15)))
         }
-        .menuStyle(.borderlessButton)
-        .padding(.horizontal, 8).padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 7).stroke(Color.primary.opacity(0.12)))
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
     }
 
-    private func treeText(photos: Int, videos: Int) -> String {
-        let root = model.destination?.path ?? "(no destination)"
-        return """
-        \(root)/
-        └─ \(model.folderPreview)/
-           ├─ Photos/  \(photos) files
-           └─ Videos/  \(videos) files\(videos > 0 ? " + sidecars" : "")
-        """
+    private func treeText(items: [MediaItem]) -> String {
+        let folder = existingUnchosen ? "(choose an event folder)" : model.folderPreview
+        return ImportPlanner.treePreview(destinationPath: model.destination?.path, folderName: folder, items: items)
     }
 
     @ViewBuilder private func spaceRow(block: ImportBlock?) -> some View {
@@ -362,9 +372,11 @@ struct ReviewView: View {
                         Text("Import blocked. You need \(Fmt.bytes(short)) more on \(name).").fontWeight(.semibold)
                         Text("Choose another destination or deselect some files. Nothing has been copied.")
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.caption).foregroundStyle(.red)
                 .padding(.horizontal, 10).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.red.opacity(0.1)))
             }
         }
@@ -389,8 +401,11 @@ struct ReviewView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle")
                     Text("The camera clock is on UTC\(TimeOffsetAdvisor.format(TimeInterval(cam))), but photos were taken in \(Fmt.zoneLabel(model.targetTimeZone)).")
-                    Spacer()
-                    Button("Use \(TimeOffsetAdvisor.format(sug))") { model.setManualOffset(sug) }.controlSize(.small)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Button("Use \(TimeOffsetAdvisor.format(sug))") { model.setManualOffset(sug) }
+                        .controlSize(.small)
+                        .fixedSize()
                 }
                 .font(.caption)
                 .padding(.horizontal, 9).padding(.vertical, 7)
