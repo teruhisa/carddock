@@ -415,4 +415,50 @@ struct QARegressionTests {
         #expect(items.reduce(Int64(0)) { $0 + $1.totalBytes } == 580)
         #expect(ImportPlanner.requiredBytes(items) == 580)
     }
+
+    @MainActor
+    @Test("QA-015 reloadExistingFolders preserves valid existing target and resets stale existing target to newEvent")
+    func reloadExistingFoldersResetsStaleExistingTarget() {
+        let p1 = Fx.item("p1.JPG", .photo, "2026-11-28 10:00:00")
+        let dest = URL(fileURLWithPath: "/tmp/qa015-folders", isDirectory: true)
+        let trip = EventFolder(name: "2026-11-28 Hokkaido Trip",
+                               modified: Fx.date("2026-11-28 11:00:00"))
+        let other = EventFolder(name: "2026-11-20 Kyoto",
+                                modified: Fx.date("2026-11-20 11:00:00"))
+        var folders: [EventFolder] = [trip, other]
+
+        let model = ImportSessionModel(
+            card: Fx.card,
+            items: [p1],
+            record: nil,
+            preferences: Fx.prefs(destination: dest.path),
+            alreadyImported: [],
+            now: Fx.date("2026-11-28 12:00:00"),
+            calendar: Fx.utcCal,
+            availableBytes: { _ in 10_000_000 },
+            listFolders: { _ in folders }
+        )
+
+        model.target = .existing(trip.name)
+        #expect(model.target == .existing(trip.name))
+
+        // Reload with selected folder still present (another folder removed): preserves target.
+        folders = [trip]
+        model.reloadExistingFolders()
+        #expect(model.existingFolders == [trip])
+        #expect(model.target == .existing(trip.name))
+
+        // Reload after selected folder disappears (deleted or volume unmounted): resets to .newEvent.
+        folders = [other]
+        model.reloadExistingFolders()
+        #expect(model.existingFolders == [other])
+        #expect(model.target == .newEvent)
+
+        // Also resets to .newEvent when the reloaded list is completely empty.
+        model.target = .existing(other.name)
+        folders = []
+        model.reloadExistingFolders()
+        #expect(model.existingFolders.isEmpty)
+        #expect(model.target == .newEvent)
+    }
 }

@@ -88,6 +88,10 @@ public struct TimeAnchor: Equatable, Sendable {
 
     public func reloadExistingFolders() {
         existingFolders = destination.map(listFolders) ?? []
+        if case let .existing(name) = target,
+           !existingFolders.contains(where: { $0.name == name }) {
+            target = .newEvent
+        }
     }
 
     public func updateAlreadyImported(_ newImported: Set<String>) {

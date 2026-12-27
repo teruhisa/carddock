@@ -184,7 +184,10 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
                 currentCard = nil
             }
         case .copying:
-            break
+            if let card = currentCard, Self.sameVolume(card.volumeURL, volumeURL) {
+                engine?.cancel()
+                currentCard = nil
+            }
         }
         if let pending = pendingCard, Self.sameVolume(pending.volumeURL, volumeURL) {
             pendingCard = nil
