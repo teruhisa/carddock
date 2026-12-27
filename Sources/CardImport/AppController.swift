@@ -67,7 +67,10 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     // MARK: Startup
 
     func start() {
-        statusItem = StatusItemController(action: #selector(togglePopover(_:)), target: self)
+        statusItem = StatusItemController(
+            onPrimaryAction: { [weak self] in self?.togglePopover(nil) },
+            menuProvider: { [weak self] in self?.makeStatusMenu() ?? NSMenu() }
+        )
         coordinator = MountCoordinator(preferences: { [unowned self] in self.preferences },
                                        scanner: CardScanner(includeProxies: preferences.includeProxies),
                                        presenter: self)
@@ -194,6 +197,43 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     }
 
     func closePopover() { popover.performClose(nil) }
+
+    // MARK: Status Menu & App Lifecycle
+
+    private func makeStatusMenu() -> NSMenu {
+        closePopover()
+        let menu = NSMenu()
+
+        let openItem = NSMenuItem(title: "Open Card Import", action: #selector(openFromMenu(_:)), keyEquivalent: "")
+        openItem.target = self
+        menu.addItem(openItem)
+
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettingsFromMenu(_:)), keyEquivalent: "")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
+        menu.addItem(.separator())
+
+        let quitItem = NSMenuItem(title: "Quit Card Import", action: #selector(quit), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        return menu
+    }
+
+    @objc private func openFromMenu(_ sender: Any?) {
+        showingSettings = false
+        showPopover()
+    }
+
+    @objc private func openSettingsFromMenu(_ sender: Any?) {
+        showingSettings = true
+        showPopover()
+    }
+
+    @objc func quit() {
+        NSApp.terminate(nil)
+    }
 
     // MARK: Preferences
 

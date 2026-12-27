@@ -73,13 +73,31 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
-                HStack {
+                Divider()
+
+                HStack(spacing: 10) {
+                    Button("Quit Card Import") { app.quit() }
+                        .buttonStyle(.bordered)
+                    if let version = appVersion {
+                        Text("v\(version)")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
                     Spacer()
-                    Button("Done") { app.showingSettings = false }.buttonStyle(.borderedProminent)
+                    Button("Done") { app.showingSettings = false }
+                        .buttonStyle(.borderedProminent)
                 }
             }
             .padding(14)
         }
+    }
+
+    private var appVersion: String? {
+        guard let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+              !version.isEmpty else {
+            return nil
+        }
+        return version
     }
 
     private func brandBinding(_ brand: CameraBrand) -> Binding<Bool> {

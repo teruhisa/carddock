@@ -2,20 +2,26 @@ import AppKit
 
 /// Menu bar icon: template `sdcard` symbol, a red badge dot and a circular progress ring.
 @MainActor
-final class StatusItemController {
+final class StatusItemController: NSObject {
     let item: NSStatusItem
     private let badge = CALayer()
     private let track = CAShapeLayer()
     private let ring = CAShapeLayer()
+    private let onPrimaryAction: () -> Void
+    private let menuProvider: () -> NSMenu
 
-    init(action: Selector, target: AnyObject) {
+    init(onPrimaryAction: @escaping () -> Void, menuProvider: @escaping () -> NSMenu) {
+        self.onPrimaryAction = onPrimaryAction
+        self.menuProvider = menuProvider
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        super.init()
         guard let button = item.button else { return }
         let image = NSImage(systemSymbolName: "sdcard", accessibilityDescription: "Card Import")
         image?.isTemplate = true
         button.image = image
-        button.target = target
-        button.action = action
+        button.target = self
+        button.action = #selector(handleClick(_:))
+        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         button.toolTip = "Card Import"
         button.wantsLayer = true
 
@@ -37,6 +43,29 @@ final class StatusItemController {
         button.layer?.addSublayer(ring)
         button.layer?.addSublayer(badge)
         layout()
+    }
+
+    @objc private func handleClick(_ sender: NSStatusBarButton) {
+        let isContextClick: Bool = {
+            guard let event = NSApp.currentEvent else { return false }
+            if event.type == .rightMouseUp || event.type == .rightMouseDown { return true }
+            if event.type == .leftMouseUp && event.modifierFlags.contains(.control) { return true }
+            return false
+        }()
+
+        if isContextClick {
+            showContextMenu(from: sender)
+        } else {
+            onPrimaryAction()
+        }
+    }
+
+    private func showContextMenu(from button: NSStatusBarButton) {
+        let menu = menuProvider()
+        let y = button.isFlipped ? button.bounds.maxY + 4 : button.bounds.minY - 4
+        button.highlight(true)
+        defer { button.highlight(false) }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: y), in: button)
     }
 
     private func layout() {
