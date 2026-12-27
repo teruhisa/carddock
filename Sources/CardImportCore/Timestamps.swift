@@ -196,8 +196,9 @@ struct TIFFPatcher {
                 default:
                     guard type == 2 else { break }
                     if TimestampWriter.dateTags.contains(tag) {
-                        dateTagsFound += 1
-                        patchDate(entry: e, count: n)
+                        if patchDate(entry: e, count: n) {
+                            dateTagsFound += 1
+                        }
                     } else if TimestampWriter.offsetTags.contains(tag), let newUTC {
                         patchASCII(entry: e, count: n, value: ExifDate.formatOffset(newUTC))
                     }
@@ -214,17 +215,18 @@ struct TIFFPatcher {
         return at
     }
 
-    private mutating func patchDate(entry e: Int, count n: Int) {
-        guard n >= 19, let at = valueLocation(entry: e, count: n) else { return }
+    private mutating func patchDate(entry e: Int, count n: Int) -> Bool {
+        guard n >= 19, let at = valueLocation(entry: e, count: n) else { return false }
         let old = String(decoding: bytes[at..<(at + 19)], as: UTF8.self)
         let cal = ExifDate.utcCalendar
-        guard let date = ExifDate.parse(old, calendar: cal) else { return }
+        guard let date = ExifDate.parse(old, calendar: cal) else { return false }
         let c = cal.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date.addingTimeInterval(offset))
         let s = String(format: "%04d:%02d:%02d %02d:%02d:%02d",
                        c.year ?? 0, c.month ?? 0, c.day ?? 0, c.hour ?? 0, c.minute ?? 0, c.second ?? 0)
         let new = Array(s.utf8)
-        guard new.count == 19 else { return }
+        guard new.count == 19 else { return false }
         bytes.replaceSubrange(at..<(at + 19), with: new)
+        return true
     }
 
     private mutating func patchASCII(entry e: Int, count n: Int, value: String) {

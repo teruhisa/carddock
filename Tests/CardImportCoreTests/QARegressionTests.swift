@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import UniformTypeIdentifiers
 @testable import CardImportCore
 
 struct QARegressionTests {
@@ -246,5 +247,72 @@ struct QARegressionTests {
 
         #expect(model.existingFolders == [added])
         #expect(model.selectedIDs == [p1.id])
+    }
+
+    private func replaceASCII(_ old: String, with new: String, in url: URL) throws -> Int {
+        var data = try Data(contentsOf: url)
+        let needle = Data(old.utf8)
+        let replacement = Data(new.utf8)
+        precondition(needle.count == replacement.count)
+        var count = 0
+        var searchStart = data.startIndex
+        while let range = data.range(of: needle, in: searchStart..<data.endIndex) {
+            data.replaceSubrange(range, with: replacement)
+            count += 1
+            searchStart = range.upperBound
+        }
+        try data.write(to: url)
+        return count
+    }
+
+    @Test("QA-010 JPEG with zeroed EXIF date throws noDateTags and leaves file byte-identical")
+    func jpegZeroedExifDateThrowsNoDateTags() throws {
+        let u = try Fx.tempDir().appendingPathComponent("ZEROED.JPG")
+        try Fx.image(at: u, type: .jpeg, dateTimeOriginal: "2026:11:17 13:10:00", offsetTime: "-08:00")
+        let replaced = try replaceASCII("2026:11:17 13:10:00", with: "0000:00:00 00:00:00", in: u)
+        #expect(replaced == 3)
+        let before = try Data(contentsOf: u)
+
+        #expect(throws: TimeShiftError.noDateTags) {
+            try TimestampWriter.shift(fileAt: u, by: 3600, newUTCOffsetSeconds: 9 * 3600)
+        }
+        #expect(try Data(contentsOf: u) == before)
+    }
+
+    @Test("QA-010 TIFF/RAW with blank EXIF date throws noDateTags and leaves file byte-identical")
+    func tiffBlankExifDateThrowsNoDateTags() throws {
+        let u = try Fx.tempDir().appendingPathComponent("BLANK.ARW")
+        try Fx.image(at: u, type: .tiff, dateTimeOriginal: "2026:11:17 13:10:00", offsetTime: "-08:00")
+        let replaced = try replaceASCII("2026:11:17 13:10:00", with: "    :  :     :  :  ", in: u)
+        #expect(replaced == 3)
+        let before = try Data(contentsOf: u)
+
+        #expect(throws: TimeShiftError.noDateTags) {
+            try TimestampWriter.shift(fileAt: u, by: -3600, newUTCOffsetSeconds: 0)
+        }
+        #expect(try Data(contentsOf: u) == before)
+    }
+
+    @Test("QA-010 ExifDate rejects zeroed, blank, and out-of-range dates")
+    func exifDateValidationAndMalformedTimestamp() throws {
+        #expect(ExifDate.components("0000:00:00 00:00:00") == nil)
+        #expect(ExifDate.components("    :  :     :  :  ") == nil)
+        #expect(ExifDate.components("2026:13:01 00:00:00") == nil)
+        #expect(ExifDate.components("2026:02:30 12:00:00") == nil)
+        #expect(ExifDate.components("2026:11:17 24:00:00") == nil)
+        #expect(ExifDate.components("2026:11:17 12:60:00") == nil)
+        #expect(ExifDate.components("2026:11:17 12:00:60") == nil)
+        #expect(ExifDate.components("2024:02:29 23:59:59") != nil)
+
+        let u = try Fx.tempDir().appendingPathComponent("MALFORMED.JPG")
+        try Fx.image(at: u, type: .jpeg, dateTimeOriginal: "2026:11:17 13:10:00")
+        let replaced = try replaceASCII("2026:11:17 13:10:00", with: "2026:11:17 99:99:99", in: u)
+        #expect(replaced == 3)
+        let before = try Data(contentsOf: u)
+
+        #expect(throws: TimeShiftError.noDateTags) {
+            try TimestampWriter.shift(fileAt: u, by: 3600, newUTCOffsetSeconds: nil)
+        }
+        #expect(try Data(contentsOf: u) == before)
     }
 }

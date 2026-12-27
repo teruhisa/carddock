@@ -66,8 +66,11 @@ enum ExifDate {
         let digits = s.unicodeScalars.split { !CharacterSet.decimalDigits.contains($0) }.map { String($0) }
         guard digits.count >= 6, let y = Int(digits[0]), let mo = Int(digits[1]), let d = Int(digits[2]),
               let h = Int(digits[3]), let mi = Int(digits[4]), let se = Int(digits[5]),
-              y > 0, (1...12).contains(mo), (1...31).contains(d) else { return nil }
-        return DateComponents(year: y, month: mo, day: d, hour: h, minute: mi, second: se)
+              (1...9999).contains(y), (1...12).contains(mo), (1...31).contains(d),
+              (0...23).contains(h), (0...59).contains(mi), (0...59).contains(se) else { return nil }
+        let c = DateComponents(year: y, month: mo, day: d, hour: h, minute: mi, second: se)
+        guard c.isValidDate(in: utcCalendar) else { return nil }
+        return c
     }
 
     static func parse(_ s: String, calendar: Calendar) -> Date? {
@@ -91,11 +94,11 @@ enum ExifDate {
         return String(format: "%@%02d:%02d", sign, a / 3600, (a % 3600) / 60)
     }
 
-    static var utcCalendar: Calendar {
+    static let utcCalendar: Calendar = {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = TimeZone(identifier: "UTC")!
         return c
-    }
+    }()
 }
 
 public struct CardScanner: Sendable {
