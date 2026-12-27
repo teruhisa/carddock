@@ -69,14 +69,25 @@ final class StatusItemController: NSObject {
     }
 
     private func layout() {
-        guard let b = item.button?.bounds, b.width > 0 else { return }
-        badge.frame = CGRect(x: b.maxX - 10, y: b.maxY - 10, width: 8, height: 8)
+        guard let button = item.button else { return }
+        let b = button.bounds
+        guard b.width > 0 else { return }
+        let flipped = button.layer?.isGeometryFlipped ?? button.isFlipped
+
+        // Top-right badge dot (8x8, inset 2pt from top and right edges).
+        let badgeY = flipped ? b.minY + 2 : b.maxY - 10
+        badge.frame = CGRect(x: b.maxX - 10, y: badgeY, width: 8, height: 8)
+
         let d = min(b.width, b.height) - 6
-        let rect = CGRect(x: b.midX - d / 2, y: b.midY - d / 2, width: d, height: d)
-        // Start at 12 o'clock, clockwise.
+        let center = CGPoint(x: b.midX, y: b.midY)
+        // Start at 12 o'clock and sweep visually clockwise.
+        // In flipped (+y down) layers, -π/2 is 12 o'clock and increasing angle
+        // (`clockwise: false` in CoreGraphics's +y-up convention) sweeps clockwise visually.
+        let startAngle: CGFloat = flipped ? -.pi / 2 : .pi / 2
+        let endAngle: CGFloat = flipped ? startAngle + 2 * .pi : startAngle - 2 * .pi
         let path = CGMutablePath()
-        path.addArc(center: CGPoint(x: rect.midX, y: rect.midY), radius: d / 2,
-                    startAngle: .pi / 2, endAngle: .pi / 2 - 2 * .pi, clockwise: true)
+        path.addArc(center: center, radius: d / 2,
+                    startAngle: startAngle, endAngle: endAngle, clockwise: !flipped)
         track.path = path
         ring.path = path
     }
