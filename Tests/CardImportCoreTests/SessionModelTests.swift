@@ -39,8 +39,8 @@ struct SessionModelTests {
 
     @Test("T72 [R22 R15] changing mode or gap reapplies the selection")
     func reapply() {
-        let m = model(prefs: Fx.prefs(gap: 36))
-        #expect(m.gapHours == 36)
+        let m = model(prefs: Fx.prefs(gap: 72))
+        #expect(m.gapHours == 72)
         m.mode = .all
         #expect(m.selectedIDs.count == 6)
         m.mode = .smartCluster

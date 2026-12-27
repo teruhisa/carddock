@@ -1,0 +1,470 @@
+import AppKit
+import SwiftUI
+import Observation
+import ServiceManagement
+import UserNotifications
+import CardImportCore
+
+struct CopyState: Equatable {
+    var folderName: String
+    var progress: CopyProgress
+    var startedAt: Date
+    var writesTime: String?
+    var deletes: Bool
+    var ejects: Bool
+}
+
+struct DoneState: Equatable {
+    var result: ImportResult
+    var bytes: Int64
+    var ejected: Bool
+}
+
+enum Phase {
+    case idle
+    case scanning(MountedCard)
+    case review(ImportSessionModel)
+    case copying(CopyState)
+    case done(DoneState)
+}
+
+/// Owns app state and the AppKit pieces. SwiftUI views read and call into it.
+@MainActor @Observable
+final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDelegate {
+    var phase: Phase = .idle
+    var showingSettings = false
+    var preferences: Preferences
+    var scanError: String?
+    var importError: String?
+    var currentRecord: CardRecord?
+    var currentCard: MountedCard?
+    var showTimeSheet = false
+    var googleStatus: String?
+    var googleBusy = false
+
+    @ObservationIgnored let googleConfig: GoogleConfig?
+    @ObservationIgnored private(set) var googleAuth: GoogleAuth?
+    @ObservationIgnored private let prefsStore = PreferencesStore(fileURL: Storage.preferencesURL)
+    @ObservationIgnored private let ledger = CardLedger(fileURL: Storage.cardsURL)
+    @ObservationIgnored private var coordinator: MountCoordinator!
+    @ObservationIgnored private var statusItem: StatusItemController!
+    @ObservationIgnored private let popover = NSPopover()
+    @ObservationIgnored private var engine: ImportEngine?
+    @ObservationIgnored private var pendingCard: MountedCard?
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var googleTask: Task<Void, Never>?
+
+    nonisolated static let notificationCategory = "IMPORT_DONE"
+    nonisolated static let showInFinderAction = "SHOW_IN_FINDER"
+
+    override init() {
+        preferences = PreferencesStore(fileURL: Storage.preferencesURL).load()
+        googleConfig = GoogleConfig.load(infoDictionary: Bundle.main.infoDictionary ?? [:])
+        super.init()
+        if let googleConfig { googleAuth = GoogleAuth(config: googleConfig) }
+    }
+
+    // MARK: Startup
+
+    func start() {
+        statusItem = StatusItemController(action: #selector(togglePopover(_:)), target: self)
+        coordinator = MountCoordinator(preferences: { [unowned self] in self.preferences },
+                                       scanner: CardScanner(includeProxies: preferences.includeProxies),
+                                       presenter: self)
+
+        popover.behavior = .transient
+        popover.animates = true
+        popover.contentSize = NSSize(width: 560, height: 680)
+        popover.contentViewController = NSHostingController(rootView: PanelView(app: self))
+
+        let center = NSWorkspace.shared.notificationCenter
+        observers.append(center.addObserver(forName: NSWorkspace.didMountNotification, object: nil, queue: .main) { [weak self] note in
+            guard let url = note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
+            MainActor.assumeIsolated { self?.handleMount(url) }
+        })
+        observers.append(center.addObserver(forName: NSWorkspace.didUnmountNotification, object: nil, queue: .main) { [weak self] note in
+            guard let url = note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
+            MainActor.assumeIsolated { self?.coordinator.volumeDidUnmount(url: url) }
+        })
+
+        if isBundled {
+            let nc = UNUserNotificationCenter.current()
+            nc.delegate = self
+            let show = UNNotificationAction(identifier: Self.showInFinderAction, title: "Show in Finder", options: [.foreground])
+            nc.setNotificationCategories([UNNotificationCategory(identifier: Self.notificationCategory, actions: [show],
+                                                                 intentIdentifiers: [], options: [])])
+            nc.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+            applyLaunchAtLogin()
+        }
+
+        // A card that was already inserted before launch.
+        for url in FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? [] {
+            handleMount(url)
+            if coordinator.currentCard != nil { break }
+        }
+    }
+
+    private func handleMount(_ url: URL) {
+        let keys: Set<URLResourceKey> = [.volumeUUIDStringKey, .volumeIsRemovableKey, .volumeIsEjectableKey,
+                                         .volumeLocalizedNameKey, .volumeNameKey, .volumeIsInternalKey]
+        let v = try? url.resourceValues(forKeys: keys)
+        let removable = (v?.volumeIsRemovable ?? false) || (v?.volumeIsEjectable ?? false)
+        let uuid = v?.volumeUUIDString ?? url.path
+        let name = v?.volumeLocalizedName ?? v?.volumeName ?? url.lastPathComponent
+        coordinator.volumeDidMount(url: url, uuid: uuid, name: name, isRemovable: removable)
+    }
+
+    // MARK: PanelPresenting
+
+    func setBadge(_ on: Bool) { statusItem.setBadge(on) }
+
+    func presentCard(_ card: MountedCard, openPanel: Bool) {
+        if case .copying = phase {
+            pendingCard = card
+            return
+        }
+        beginScan(card)
+        if openPanel { showPopover() }
+    }
+
+    func cardRemoved(volumeURL: URL) {
+        switch phase {
+        case .scanning, .review:
+            phase = .idle
+            currentCard = nil
+            showTimeSheet = false
+        default:
+            break
+        }
+        if pendingCard?.volumeURL == volumeURL { pendingCard = nil }
+    }
+
+    // MARK: Scanning
+
+    private func beginScan(_ card: MountedCard) {
+        phase = .scanning(card)
+        currentCard = card
+        scanError = nil
+        importError = nil
+        showTimeSheet = false
+        let prefs = preferences
+        let record = ledger.record(for: card.volumeUUID)
+        currentRecord = record
+        Task {
+            let scanned: Result<([MediaItem], Set<String>), Error> = await Task.detached(priority: .userInitiated) {
+                do {
+                    let items = try CardScanner(includeProxies: prefs.includeProxies).scan(volumeRoot: card.volumeURL)
+                    var imported: Set<String> = []
+                    if let dest = prefs.destinationPath {
+                        let keys = DuplicateFinder.existingKeys(underDestination: URL(fileURLWithPath: dest, isDirectory: true))
+                        imported = DuplicateFinder.alreadyImportedIDs(items, existing: keys)
+                    }
+                    return .success((items, imported))
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+            guard case .scanning(let c) = self.phase, c == card else { return }
+            switch scanned {
+            case .success(let (items, imported)):
+                let model = ImportSessionModel(card: card, items: items, record: record, preferences: prefs,
+                                               alreadyImported: imported,
+                                               availableBytes: { url in try? SpaceChecker.availableBytes(at: URL(fileURLWithPath: url.path)) })
+                self.phase = .review(model)
+            case .failure(let error):
+                self.scanError = error.localizedDescription
+                self.phase = .idle
+            }
+        }
+    }
+
+    // MARK: Popover
+
+    @objc func togglePopover(_ sender: Any?) {
+        if popover.isShown { popover.performClose(sender) } else { showPopover() }
+    }
+
+    func showPopover() {
+        guard let button = statusItem.item.button else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        if !popover.isShown {
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
+    func closePopover() { popover.performClose(nil) }
+
+    // MARK: Preferences
+
+    func updatePreferences(_ change: (inout Preferences) -> Void) {
+        let before = preferences
+        change(&preferences)
+        try? prefsStore.save(preferences)
+        if before.launchAtLogin != preferences.launchAtLogin { applyLaunchAtLogin() }
+    }
+
+    private func applyLaunchAtLogin() {
+        guard isBundled else { return }
+        let service = SMAppService.mainApp
+        do {
+            if preferences.launchAtLogin {
+                if service.status != .enabled { try service.register() }
+            } else if service.status == .enabled {
+                try service.unregister()
+            }
+        } catch {
+            NSLog("Card Import: launch at login change failed: \(error)")
+        }
+    }
+
+    func chooseFolder(startingAt: URL?) -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.message = "Choose where event folders are created."
+        panel.directoryURL = startingAt
+        NSApp.activate(ignoringOtherApps: true)
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    // MARK: Eject
+
+    func ejectCurrentCard() {
+        guard let card = currentCard else { return }
+        do {
+            try NSWorkspace.shared.unmountAndEjectDevice(at: card.volumeURL)
+        } catch {
+            importError = "Could not eject \(card.name): \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: Import
+
+    func startImport(_ model: ImportSessionModel) {
+        let request: ImportRequest
+        do { request = try model.makeRequest() } catch { return }
+        let folder = request.existingFolderName
+            ?? (try? ImportPlanner.folderName(eventName: request.eventName, items: request.items,
+                                              photoOffset: request.photoOffset, calendar: request.calendar))
+            ?? request.eventName
+        let total = ImportPlanner.requiredBytes(request.items)
+        let card = model.card
+        let mode = model.mode
+        let ejectWhenDone = model.ejectWhenDone
+        let record = currentRecord ?? CardRecord(volumeUUID: card.volumeUUID)
+
+        let engine = ImportEngine()
+        self.engine = engine
+        importError = nil
+        showTimeSheet = false
+        phase = .copying(CopyState(folderName: folder,
+                                   progress: CopyProgress(filesDone: 0, filesTotal: request.items.count, bytesDone: 0, bytesTotal: total),
+                                   startedAt: Date(),
+                                   writesTime: request.photoOffset != 0 ? TimeOffsetAdvisor.format(request.photoOffset) : nil,
+                                   deletes: request.deleteAfterImport, ejects: ejectWhenDone))
+        statusItem.setBadge(false)
+        statusItem.setProgress(0)
+
+        Task {
+            do {
+                let result = try await engine.run(request) { p in
+                    Task { @MainActor [weak self] in self?.updateProgress(p) }
+                }
+                self.finish(result: result, request: request, mode: mode, record: record,
+                            ejectWhenDone: ejectWhenDone, bytes: total)
+            } catch {
+                self.statusItem.setProgress(nil)
+                self.statusItem.setBadge(self.currentCard != nil)
+                self.importError = Self.describe(error)
+                self.phase = .review(model)
+            }
+            self.engine = nil
+        }
+    }
+
+    private func updateProgress(_ p: CopyProgress) {
+        guard case .copying(var s) = phase else { return }
+        if p.filesDone >= s.progress.filesDone { s.progress = p }
+        phase = .copying(s)
+        statusItem.setProgress(p.fraction)
+    }
+
+    func cancelImport() { engine?.cancel() }
+
+    private func finish(result: ImportResult, request: ImportRequest, mode: SelectionMode, record: CardRecord,
+                        ejectWhenDone: Bool, bytes: Int64) {
+        statusItem.setProgress(nil)
+        let updated = CardLedger.updated(record, after: result, items: request.items, mode: mode,
+                                         eventName: Self.ledgerEventName(for: request), at: Date())
+        try? ledger.save(updated)
+        currentRecord = updated
+        updatePreferences { $0.destinationPath = request.destinationRoot.path }
+
+        var ejected = false
+        for action in PostImportPlanner.actions(for: result, ejectWhenDone: ejectWhenDone) {
+            switch action {
+            case let .notify(title, body, folder):
+                postNotification(title: title, body: body, folder: folder)
+            case .eject:
+                if let card = currentCard {
+                    do {
+                        try NSWorkspace.shared.unmountAndEjectDevice(at: card.volumeURL)
+                        ejected = true
+                    } catch {
+                        importError = "Could not eject \(card.name): \(error.localizedDescription)"
+                    }
+                }
+            }
+        }
+        phase = .done(DoneState(result: result, bytes: bytes, ejected: ejected))
+        if !ejected { statusItem.setBadge(currentCard != nil) }
+
+        if let next = pendingCard {
+            pendingCard = nil
+            beginScan(next)
+        }
+    }
+
+    func dismissDone() {
+        if let card = currentCard, coordinator.currentCard == card {
+            beginScan(card)
+        } else {
+            phase = .idle
+            currentCard = nil
+        }
+        closePopover()
+    }
+
+    /// The bare event name to remember for this card. For an existing folder (rev 3) the
+    /// `yyyy-MM-dd ` prefix is dropped so the next prefill does not get a second date.
+    static func ledgerEventName(for request: ImportRequest) -> String {
+        guard let existing = request.existingFolderName else { return ImportPlanner.sanitize(request.eventName) }
+        let chars = Array(existing)
+        if chars.count > 11, chars[10] == " ", chars[4] == "-", chars[7] == "-",
+           chars.prefix(10).enumerated().allSatisfy({ $0.offset == 4 || $0.offset == 7 || $0.element.isNumber }) {
+            return ImportPlanner.sanitize(String(chars.dropFirst(11)))
+        }
+        return ImportPlanner.sanitize(existing)
+    }
+
+    static func describe(_ error: Error) -> String {
+        switch error {
+        case ImportError.emptyEventName: return "Enter an event name."
+        case ImportError.nothingSelected: return "Nothing is selected."
+        case ImportError.noDestination: return "Choose a destination folder."
+        case ImportError.existingFolderMissing:
+            return "That event folder no longer exists. Pick another folder or start a new event. Nothing has been copied."
+        case ImportError.insufficientSpace(let short):
+            return "Not enough space. You need \(Fmt.bytes(short)) more. Nothing has been copied."
+        default: return error.localizedDescription
+        }
+    }
+
+    // MARK: Notifications
+
+    private func postNotification(title: String, body: String, folder: URL) {
+        guard isBundled else {
+            NSLog("Card Import: \(title): \(body)")
+            return
+        }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.categoryIdentifier = Self.notificationCategory
+        content.userInfo = ["folder": folder.path]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        let id = response.actionIdentifier
+        let path = response.notification.request.content.userInfo["folder"] as? String
+        if let path, id == Self.showInFinderAction || id == UNNotificationDefaultActionIdentifier {
+            DispatchQueue.main.async {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            }
+        }
+        completionHandler()
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
+
+    func showInFinder(_ url: URL) {
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    // MARK: Google Photos anchor
+
+    var googleConnected: Bool { preferences.googleAccountEmail != nil && (googleAuth?.hasStoredToken ?? false) }
+
+    func disconnectGoogle() {
+        googleAuth?.disconnect()
+        updatePreferences { $0.googleAccountEmail = nil }
+    }
+
+    func cancelGooglePick() {
+        googleTask?.cancel()
+        googleTask = nil
+        googleBusy = false
+        googleStatus = nil
+    }
+
+    /// Sign in if needed, open the Picker in the browser, poll, and anchor `cameraItemID` to the first picked photo.
+    func chooseFromGooglePhotos(model: ImportSessionModel, cameraItemID: String) {
+        guard let auth = googleAuth, !googleBusy else { return }
+        googleBusy = true
+        googleStatus = nil
+        googleTask = Task {
+            defer { self.googleBusy = false; self.googleTask = nil }
+            do {
+                if !auth.hasStoredToken {
+                    self.googleStatus = "Signing in to Google…"
+                    let email = try await auth.signIn()
+                    self.updatePreferences { $0.googleAccountEmail = email ?? "Google account" }
+                } else if self.preferences.googleAccountEmail == nil {
+                    self.updatePreferences { $0.googleAccountEmail = "Google account" }
+                }
+                let client = GooglePhotosPickerClient(http: URLSessionHTTPClient(),
+                                                      accessToken: { try await auth.validAccessToken() })
+                var session = try await client.createSession()
+                if let url = URL(string: session.pickerURL.absoluteString + "/autoclose") {
+                    NSWorkspace.shared.open(url)
+                }
+                self.googleStatus = "Pick one phone photo in your browser, then press Done there…"
+                let deadline = Date().addingTimeInterval(10 * 60)
+                while !session.mediaItemsSet {
+                    guard Date() < deadline else {
+                        try? await client.deleteSession(id: session.id)
+                        self.googleStatus = "Timed out waiting for a pick. Try again."
+                        return
+                    }
+                    try await Task.sleep(nanoseconds: UInt64(max(1, session.pollInterval) * 1_000_000_000))
+                    session = try await client.getSession(id: session.id)
+                }
+                let photos = try await client.pickedPhotos(sessionID: session.id)
+                try? await client.deleteSession(id: session.id)
+                guard let first = photos.first else {
+                    self.googleStatus = "No photo was picked."
+                    return
+                }
+                model.setAnchor(cameraItemID: cameraItemID, phoneDate: first.createTime)
+                self.googleStatus = nil
+                self.showPopover()
+            } catch is CancellationError {
+                self.googleStatus = nil
+            } catch GoogleAuthError.cancelled {
+                self.googleStatus = nil
+            } catch {
+                self.googleStatus = "Google Photos: \(error.localizedDescription)"
+                self.showPopover()
+            }
+        }
+    }
+}

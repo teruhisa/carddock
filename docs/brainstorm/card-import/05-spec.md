@@ -64,7 +64,7 @@ let package = Package(
 
 `App/Info.plist` must contain: `CFBundleIdentifier` = `dev.cardimport.CardImport`, `CFBundleName` = `Card Import`, `CFBundleExecutable` = `CardImport`, `LSUIElement` = true, `LSMinimumSystemVersion` = `14.0`, `GooglePhotosClientID` = empty string, and `GooglePhotosRedirectURI` = `dev.cardimport.CardImport:/oauth2redirect`. The user fills in the client ID from their own Google Cloud project. While it is empty, Google features are hidden.
 
-No third-party dependencies. Use Foundation, ImageIO, CryptoKit, AppKit, SwiftUI, AuthenticationServices, Security, ServiceManagement, UserNotifications and Observation only.
+No third-party dependencies. Use Foundation, ImageIO, CryptoKit, AppKit, SwiftUI, AuthenticationServices, Security, ServiceManagement, UserNotifications, Observation and (app shell only, rev 2) AVFoundation.
 
 ### Public API of `CardImportCore`
 
@@ -146,7 +146,7 @@ public enum DuplicateFinder {
 }
 
 // MARK: Planning and space
-public enum ImportError: Error, Equatable { case emptyEventName, nothingSelected, noDestination, insufficientSpace(shortBy: Int64) }
+public enum ImportError: Error, Equatable { case emptyEventName, nothingSelected, noDestination, insufficientSpace(shortBy: Int64), existingFolderMissing }
 public enum ImportPlanner {
     public static func sanitize(_ eventName: String) -> String
     public static func folderName(eventName: String, items: [MediaItem], photoOffset: TimeInterval, calendar: Calendar) throws -> String
@@ -168,8 +168,10 @@ public struct ImportRequest: Sendable {
     public var items: [MediaItem]; public var destinationRoot: URL; public var eventName: String
     public var photoOffset: TimeInterval; public var newUTCOffsetSeconds: Int?
     public var deleteAfterImport: Bool; public var calendar: Calendar
+    public var existingFolderName: String?        // rev 3: import into this existing event folder (R49)
     public init(items: [MediaItem], destinationRoot: URL, eventName: String, photoOffset: TimeInterval = 0,
-                newUTCOffsetSeconds: Int? = nil, deleteAfterImport: Bool = false, calendar: Calendar = .current)
+                newUTCOffsetSeconds: Int? = nil, deleteAfterImport: Bool = false, calendar: Calendar = .current,
+                existingFolderName: String? = nil)
 }
 public struct CopyProgress: Equatable, Sendable {
     public let filesDone: Int; public let filesTotal: Int; public let bytesDone: Int64; public let bytesTotal: Int64
@@ -299,6 +301,17 @@ public enum PostImportPlanner {
     public static func actions(for result: ImportResult, ejectWhenDone: Bool) -> [PostImportAction]
 }
 
+// MARK: Existing event folders (rev 3)
+public struct EventFolder: Equatable, Sendable {
+    public let name: String; public let modified: Date
+    public init(name: String, modified: Date)
+}
+public enum EventFolders {
+    public static func list(under root: URL) -> [EventFolder]
+    public static func mostRecent(_ folders: [EventFolder], now: Date, within: TimeInterval = 24 * 3600) -> EventFolder?
+}
+public enum EventTarget: Equatable, Sendable { case newEvent, existing(String) }
+
 // MARK: View model
 public enum ImportBlock: Equatable, Sendable { case nothingSelected, noDestination, missingEventName, insufficientSpace(shortBy: Int64) }
 public struct TimeAnchor: Equatable, Sendable {
@@ -309,7 +322,8 @@ public struct TimeAnchor: Equatable, Sendable {
     public init(card: MountedCard, items: [MediaItem], record: CardRecord?, preferences: Preferences,
                 alreadyImported: Set<String>, now: Date = Date(), calendar: Calendar = .current,
                 macTimeZone: TimeZone = .current, cameraReadTimeZone: TimeZone = .current,
-                availableBytes: @escaping (URL) -> Int64?)
+                availableBytes: @escaping (URL) -> Int64?,
+                listFolders: @escaping (URL) -> [EventFolder] = { EventFolders.list(under: $0) })
     public let card: MountedCard
     public let items: [MediaItem]
     public let alreadyImported: Set<String>
@@ -333,6 +347,9 @@ public struct TimeAnchor: Equatable, Sendable {
     public func setManualOffset(_ offset: TimeInterval)
     public var deleteAfterImport: Bool
     public var ejectWhenDone: Bool
+    public private(set) var existingFolders: [EventFolder]   // rev 3
+    public var suggestedExisting: EventFolder? { get }      // rev 3
+    public var target: EventTarget                         // rev 3
     public var folderPreview: String { get }
     public var block: ImportBlock? { get }
     public var canImport: Bool { get }
@@ -352,6 +369,8 @@ Follow `mockup/index.html` for layout, copy and states. The scenario strip at th
   2. Call `createSession`, then open `pickerURL + "/autoclose"` with `NSWorkspace.open`.
   3. Poll `getSession` every `pollInterval` until `mediaItemsSet`, for up to 10 minutes.
   4. Call `pickedPhotos`, use the first photo's `createTime`, call `setAnchor(cameraItemID:phoneDate:)`, then `deleteSession`.
+- Video thumbnails in the review grid (rev 2): use the clip's low-res `.LRF` proxy, either the attached sidecar or a same-stem `.LRF` in the same folder whether or not `includeProxies` is on. Read it with `AVAssetImageGenerator`, overriding the MIME type to `video/mp4`, at about 1 s, falling back to 0 s. Clips without an `.LRF` keep the film icon. Full-resolution video files are never decoded for thumbnails.
+- Event field (rev 3): above the Event name field, a segmented control **New event | Add to existing**. "Add to existing" replaces the text field with a picker of `existingFolders`, showing each name with a relative "updated 2 h ago". While the target is New event and `suggestedExisting` is set, a one-click chip under the field reads "Add to <name> (updated 2 h ago)" and sets `target = .existing(name)`. The folder tree preview shows the existing folder's name. Typical use: import the Sony card as a new event, then insert the DJI Osmo Pocket card and click the chip.
 - Settings view, as in the mockup: brand toggles, default destination, gap hours, auto-open, launch at login (`SMAppService.mainApp`), eject when done, include proxy files, and Google Photos Disconnect (clears the Keychain entry and `googleAccountEmail`).
 - After `ImportEngine.run`: apply `PostImportPlanner.actions`. `.notify` posts a `UNUserNotification` with a "Show in Finder" action that calls `NSWorkspace.activateFileViewerSelecting`. `.eject` calls `NSWorkspace.shared.unmountAndEjectDevice(at:)`. Then save `CardLedger.updated(...)` and persist the destination to `Preferences`.
 - Storage lives in `~/Library/Application Support/CardImport/` as `preferences.json` and `cards.json`.
@@ -433,6 +452,13 @@ Follow `mockup/index.html` for layout, copy and states. The scenario strip at th
 - **R45.** `PostImportPlanner` always produces exactly one `.notify`, first. The title is `"Imported N file(s)"`, or `"Imported N file(s), M failed"`, or `"Import cancelled"`. The body is `"P photo(s), V video(s) → <folder name>"` with singular and plural forms. `folder` is `eventFolder`. No other actions are produced.
 - **R46.** The engine's only file-system effects are creating the event folder and subfolders, copying files, writing time shifts or `.xmp` sidecars inside the event folder, and the opt-in deletes. With `deleteAfterImport = false`, every card file is byte-identical before and after an import.
 
+**Existing event folders (rev 3)**
+
+- **R47.** `EventFolders.list(under:)` returns the immediate, non-hidden subdirectories of `root` whose name is `yyyy-MM-dd` followed by a space and at least one more character. Other entries are ignored, as is a missing root, which gives an empty list. `modified` is the latest modification date among the folder itself and its `Photos/` and `Videos/` subfolders, when they exist. The list is sorted by `modified`, newest first.
+- **R48.** `EventFolders.mostRecent` returns the first folder whose `modified` is within `within` seconds before `now`, or nil.
+- **R49.** When `ImportRequest.existingFolderName` is set, the engine imports into `destinationRoot/existingFolderName` exactly, using the same `Photos/` and `Videos/` routing and the never-overwrite merge rule (R27, R28). It ignores `eventName` and does not compute a date prefix. The checks run in this order before anything is written: `.nothingSelected`, then `.existingFolderMissing` if that folder does not exist, then the space check (R40). No new event folder is created.
+- **R50.** The model's `existingFolders` comes from `listFolders(destination)`, or is empty when `destination` is nil, and `suggestedExisting` = `EventFolders.mostRecent(existingFolders, now:)`. `target` starts as `.newEvent`. With `.existing(name)`: `folderPreview` = `name`, the event name is not required (no `.missingEventName` block), and `makeRequest` sets `existingFolderName = name` and `eventName = name`. With `.newEvent`, `existingFolderName` is nil. Setting `destination` reloads `existingFolders` from the new destination and resets `target` to `.newEvent`.
+
 ## Tests
 
 All tests use Swift Testing, in `Tests/CardImportCoreTests/`. Each test's display name starts with its ID.
@@ -449,6 +475,7 @@ All tests use Swift Testing, in `Tests/CardImportCoreTests/`. Each test's displa
 | `GooglePhotosTests.swift` | T51–T60 |
 | `ImportEngineTests.swift` | T61–T70 |
 | `SessionModelTests.swift` | T71–T84 |
+| `ExistingFolderTests.swift` | T85–T91 (rev 3) |
 
 | ID | Checks | Requirements |
 |---|---|---|
@@ -536,12 +563,30 @@ All tests use Swift Testing, in `Tests/CardImportCoreTests/`. Each test's displa
 | T82 | makeRequest contents | R21 R34 |
 | T83 | eventName prefill and destination from preferences | R23 R24 |
 | T84 | dayGroups cover all items | R21 |
+| T85 | EventFolders.list filter, modified date and ordering | R47 |
+| T86 | mostRecent within and outside 24 h | R48 |
+| T87 | Engine imports into an existing folder without a new date folder | R49 R27 R28 |
+| T88 | Missing existing folder throws before writing | R49 |
+| T89 | Model target existing: preview, no name needed, request | R50 |
+| T90 | Destination change reloads folders and resets target | R50 |
+| T91 | New-event request has no existing folder; suggestion | R50 R48 |
+
+### Revisions
+
+- **2026-11-28, rev 1 (approved by the user):** T72 used `Fx.prefs(gap: 36)`, which contradicts R15, because the Trip fixture has a 46 h gap between t3 and t4. Build attempt 1 found this. T72 now uses `Fx.prefs(gap: 72)`. No requirement changed.
+
+- **2026-11-28, rev 2 (requested by the user):** DJI video thumbnails come from the `.LRF` proxy, and AVFoundation is allowed in the app shell. This affects the untested app shell only. No requirement or test changed.
+
+- **2026-11-28, rev 3 (requested by the user):** Import into an existing event folder, so cards from different cameras (for example a Sony camera and a DJI Osmo Pocket) can go into the same event. Adds R47–R50 and tests T85–T91 in `ExistingFolderTests.swift`, and extends `ImportRequest`, `ImportError` and `ImportSessionModel` with defaulted additions only, so existing call sites are unchanged.
+
+- **2026-11-28, rev 4 (requested by the user):** In the panel, Destination sits on its own full-width row above the event field (New event / Add to existing), instead of the mockup's two-column layout. This affects the app shell layout only. No requirement or test changed.
+- **2026-11-28, rev 5 (requested by the user):** The success screen no longer shows the "Open the folder in Lightroom or Resolve" hint. This affects the app shell only. No requirement or test changed.
 
 ### Coverage check
 
 Every requirement has at least one test:
 
-R1 T1 · R2 T3 T10 · R3 T2 T4 · R4 T2 T3 T5 · R5 T16 T17 · R6 T4 T6 T10 · R7 T10 T11 T15 · R8 T12 T13 · R9 T18 · R10 T19 · R11 T20 · R12 T21 T22 · R13 T23 · R14 T26 · R15 T24 T25 T72 · R16 T27 · R17 T28 · R18 T29 T30 T31 T76 · R19 T32 · R20 T33 T74 · R21 T75 T82 T84 · R22 T71 T72 T73 · R23 T15 T77 T83 · R24 T14 T77 T83 · R25 T34 · R26 T35 T36 T61 T64 T78 · R27 T37 T61 · R28 T38 T65 · R29 T48 T79 · R30 T49 T80 · R31 T50 T80 · R32 T41–T44 T70 · R33 T45–T47 · R34 T62 T70 T82 · R35 T51 · R36 T52–T54 · R37 T55–T59 · R38 T57 T60 · R39 T10 T11 · R40 T39 T40 T63 T77 · R41 T61 T66 · R42 T67 T68 T81 · R43 T7 T8 T10 T81 · R44 T9 T68 T69 · R45 T7 T8 · R46 T61 T62.
+R1 T1 · R2 T3 T10 · R3 T2 T4 · R4 T2 T3 T5 · R5 T16 T17 · R6 T4 T6 T10 · R7 T10 T11 T15 · R8 T12 T13 · R9 T18 · R10 T19 · R11 T20 · R12 T21 T22 · R13 T23 · R14 T26 · R15 T24 T25 T72 · R16 T27 · R17 T28 · R18 T29 T30 T31 T76 · R19 T32 · R20 T33 T74 · R21 T75 T82 T84 · R22 T71 T72 T73 · R23 T15 T77 T83 · R24 T14 T77 T83 · R25 T34 · R26 T35 T36 T61 T64 T78 · R27 T37 T61 · R28 T38 T65 · R29 T48 T79 · R30 T49 T80 · R31 T50 T80 · R32 T41–T44 T70 · R33 T45–T47 · R34 T62 T70 T82 · R35 T51 · R36 T52–T54 · R37 T55–T59 · R38 T57 T60 · R39 T10 T11 · R40 T39 T40 T63 T77 · R41 T61 T66 · R42 T67 T68 T81 · R43 T7 T8 T10 T81 · R44 T9 T68 T69 · R45 T7 T8 · R46 T61 T62 · R47 T85 · R48 T86 T91 · R49 T87 T88 · R50 T89 T90 T91.
 
 No gaps. The PRD goal of under 30 seconds from mount to copy started is a user-timed outcome, so it has no automated test. R13 and the auto-open behavior (R4) are its testable parts.
 
@@ -571,6 +616,7 @@ The implementer may read only these files:
 - `Tests/CardImportCoreTests/GooglePhotosTests.swift`
 - `Tests/CardImportCoreTests/ImportEngineTests.swift`
 - `Tests/CardImportCoreTests/SessionModelTests.swift`
+- `Tests/CardImportCoreTests/ExistingFolderTests.swift`
 
 The test files must not be edited. A test that looks wrong is a spec defect: stop and report it.
 

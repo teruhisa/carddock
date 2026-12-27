@@ -2,8 +2,8 @@
   "feature": "card-import",
   "plugin_version": "0.2.0",
   "terminal": null,
-  "base_commit": null,
-  "branch": null,
+  "base_commit": "23233225a57a8652eab4e72ab27696b13f18b87e",
+  "branch": "feature/card-import",
   "config": {
     "sizing_source": "skipped"
   },
@@ -40,11 +40,15 @@
       "outputs": [
         {
           "file": "docs/brainstorm/card-import/05-spec.md",
-          "sha256": "c2e47862d27d62e89c2674a85e931d31f9255884b6dc162b35c595ba6080a374"
+          "sha256": "356e7ab3393ff174481d49c8d08498361faf7ab80984e2799533a9881939a165"
         },
         {
           "file": "Tests/CardImportCoreTests/AppFlowTests.swift",
           "sha256": "c6c21258c431ebc09ec0e4a7f1d41218dc0cccef5807b312119b3154716e2ef8"
+        },
+        {
+          "file": "Tests/CardImportCoreTests/ExistingFolderTests.swift",
+          "sha256": "0e1b5207a1bfc445a631756c0f42e96c10dbd603d7a49e22ec809b829ad43898"
         },
         {
           "file": "Tests/CardImportCoreTests/GooglePhotosTests.swift",
@@ -72,7 +76,7 @@
         },
         {
           "file": "Tests/CardImportCoreTests/SessionModelTests.swift",
-          "sha256": "6dc4963e67657726a10095d3fc3c3f2fac4d3cb76bccd2c6380b7a69b49791df"
+          "sha256": "15a14b98fc326f085ec9d5d6897af775372478198097adcfa5b911e8f981d7e5"
         },
         {
           "file": "Tests/CardImportCoreTests/Support/Fixtures.swift",
@@ -81,6 +85,23 @@
         {
           "file": "Tests/CardImportCoreTests/TimestampTests.swift",
           "sha256": "45a25f5fe56154f391affe9e34b9ee1d297a15458883c62449cce28de1619348"
+        }
+      ],
+      "revisions": [
+        {
+          "date": "2026-11-28",
+          "change": "T72 gap 36 -> 72 (spec defect found in build attempt 1)",
+          "approved_by": "user"
+        },
+        {
+          "date": "2026-11-28",
+          "change": "rev 2: DJI .LRF thumbnails, AVFoundation in app shell",
+          "approved_by": "user (requested)"
+        },
+        {
+          "date": "2026-11-28",
+          "change": "rev 3: import into existing event folder (R47-R50, T85-T91)",
+          "approved_by": "user"
         }
       ]
     },
@@ -106,7 +127,7 @@
       ]
     },
     "build": {
-      "status": "pending",
+      "status": "done",
       "inputs": []
     },
     "report": {
@@ -114,7 +135,7 @@
       "inputs": []
     }
   },
-  "attempts": 0,
+  "attempts": 3,
   "max_attempts": 3,
   "tests_stale": false,
   "build_stale": false
