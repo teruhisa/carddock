@@ -12,6 +12,7 @@ struct CopyState: Equatable {
     var writesTime: String?
     var deletes: Bool
     var ejects: Bool
+    var cancelling: Bool = false
 }
 
 struct DoneState: Equatable {
@@ -183,9 +184,11 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
             if let card = currentCard, Self.sameVolume(card.volumeURL, volumeURL) {
                 currentCard = nil
             }
-        case .copying:
+        case .copying(var s):
             if let card = currentCard, Self.sameVolume(card.volumeURL, volumeURL) {
                 engine?.cancel()
+                s.cancelling = true
+                phase = .copying(s)
                 currentCard = nil
             }
         }
@@ -453,7 +456,13 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         statusItem.setProgress(p.fraction)
     }
 
-    func cancelImport() { engine?.cancel() }
+    func cancelImport() {
+        engine?.cancel()
+        if case .copying(var s) = phase {
+            s.cancelling = true
+            phase = .copying(s)
+        }
+    }
 
     private func finish(result: ImportResult, request: ImportRequest, mode: SelectionMode, record: CardRecord,
                         ejectWhenDone: Bool, bytes: Int64) {

@@ -34,7 +34,12 @@ struct ReviewView: View {
                 .padding(.horizontal, 14).padding(.vertical, 12)
         }
         .onAppear { if model.eventName.isEmpty { nameFocused = true } }
-        .alert("Delete \(Fmt.plural(model.importItems.count, "file")) from the card after import?", isPresented: $confirmDelete) {
+        .alert(
+            model.importItems.isEmpty
+                ? "Delete imported files from the card after import?"
+                : "Delete \(Fmt.plural(model.importItems.count, "file")) from the card after import?",
+            isPresented: $confirmDelete
+        ) {
             Button("Cancel", role: .cancel) {}
             Button("Delete after import", role: .destructive) { model.deleteAfterImport = true }
         } message: {

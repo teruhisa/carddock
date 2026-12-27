@@ -145,19 +145,21 @@ struct CopyingView: View {
     var body: some View {
         let p = state.progress
         let done = p.filesDone >= p.filesTotal
-        let elapsed = Date().timeIntervalSince(state.startedAt)
-        let remaining = ProgressFormatter.remaining(bytesDone: p.bytesDone, bytesTotal: p.bytesTotal, elapsed: elapsed)
         VStack(alignment: .leading, spacing: 12) {
             Text("Importing to “\(state.folderName)”").font(.system(size: 14, weight: .semibold))
             ProgressView(value: p.fraction)
-            HStack {
-                Text("\(p.filesDone) of \(Fmt.plural(p.filesTotal, "file"))")
-                Spacer()
-                Text("\(Fmt.bytes(p.bytesDone)) of \(Fmt.bytes(p.bytesTotal))")
-                Spacer()
-                Text(done ? "finishing…" : remaining.map { "about \(Fmt.duration($0)) left" } ?? "estimating…")
+            TimelineView(.periodic(from: state.startedAt, by: 1.0)) { context in
+                let elapsed = max(0, context.date.timeIntervalSince(state.startedAt))
+                let remaining = ProgressFormatter.remaining(bytesDone: p.bytesDone, bytesTotal: p.bytesTotal, elapsed: elapsed)
+                HStack {
+                    Text("\(p.filesDone) of \(Fmt.plural(p.filesTotal, "file"))")
+                    Spacer()
+                    Text("\(Fmt.bytes(p.bytesDone)) of \(Fmt.bytes(p.bytesTotal))")
+                    Spacer()
+                    Text(statusText(done: done, elapsed: elapsed, remaining: remaining))
+                }
+                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
             }
-            .font(.caption).foregroundStyle(.secondary).monospacedDigit()
 
             VStack(alignment: .leading, spacing: 6) {
                 step("Checked free space", .done)
@@ -170,10 +172,13 @@ struct CopyingView: View {
             .font(.system(size: 12.5))
 
             HStack {
-                Text("You can close this panel. Progress also shows on the menu bar icon.")
+                Text(state.cancelling
+                     ? "Cancelling after the current file finishes…"
+                     : "You can close this panel. Progress also shows on the menu bar icon.")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Cancel") { confirmCancel = true }
+                Button(state.cancelling ? "Cancelling…" : "Cancel") { confirmCancel = true }
+                    .disabled(state.cancelling || done)
             }
             Spacer()
         }
@@ -184,6 +189,14 @@ struct CopyingView: View {
         } message: {
             Text("Files copied so far stay in the event folder. Nothing on the card is deleted.")
         }
+    }
+
+    private func statusText(done: Bool, elapsed: TimeInterval, remaining: TimeInterval?) -> String {
+        if state.cancelling { return "cancelling…" }
+        if done { return "finishing…" }
+        if let rem = remaining { return "about \(Fmt.duration(rem)) left" }
+        if elapsed >= 2 { return "copying… (\(Fmt.duration(elapsed)))" }
+        return "estimating…"
     }
 
     enum StepState { case done, active, pending }
