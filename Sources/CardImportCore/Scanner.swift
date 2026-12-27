@@ -214,10 +214,27 @@ public struct CardScanner: Sendable {
             sidecarsByStem[stem, default: []].append(f)
         }
 
-        for f in files {
-            guard let kind = MediaClassifier.kind(forExtension: (f.name as NSString).pathExtension) else { continue }
+        let mediaFiles: [(entry: Entry, kind: MediaKind)] = files.compactMap { f in
+            guard let kind = MediaClassifier.kind(forExtension: (f.name as NSString).pathExtension) else {
+                return nil
+            }
+            return (f, kind)
+        }.sorted { lhs, rhs in
+            if lhs.kind != rhs.kind {
+                return lhs.kind == .video
+            }
+            let cmp = lhs.entry.name.caseInsensitiveCompare(rhs.entry.name)
+            if cmp != .orderedSame {
+                return cmp == .orderedAscending
+            }
+            return lhs.entry.name < rhs.entry.name
+        }
+
+        var claimedSidecarURLs: Set<URL> = []
+        for (f, kind) in mediaFiles {
             let stem = (f.name as NSString).deletingPathExtension.lowercased()
-            let matches = (sidecarsByStem[stem] ?? []) + (sidecarsByStem[stem + "m01"] ?? [])
+            let candidates = (sidecarsByStem[stem] ?? []) + (sidecarsByStem[stem + "m01"] ?? [])
+            let matches = candidates.filter { claimedSidecarURLs.insert($0.url).inserted }
             let sidecars = matches.sorted { $0.name < $1.name }.map { Sidecar(url: $0.url, size: $0.size) }
             out.append(Pending(id: relative + "/" + f.name, url: f.url, kind: kind, size: f.size,
                                mtime: f.mtime, sidecars: sidecars))

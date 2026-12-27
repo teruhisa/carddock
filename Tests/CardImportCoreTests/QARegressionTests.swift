@@ -360,4 +360,59 @@ struct QARegressionTests {
         #expect(ProgressFormatter.remaining(bytesDone: 50, bytesTotal: 200, elapsed: 12) == 36)
         #expect(ProgressFormatter.remaining(bytesDone: 100, bytesTotal: 100, elapsed: 10) == 0)
     }
+
+    @Test("QA-012 shared photo and video stem attaches sidecars only to video with no double-counting")
+    func sharedPhotoVideoStemAttachesSidecarsOnlyToVideo() throws {
+        let v = try Fx.tempDir()
+        let t = Fx.date("2026-11-17 09:00:00")
+        try Fx.file(v, "DCIM/DJI_001/DJI_0001.JPG", bytes: 100, mtime: t)
+        try Fx.file(v, "DCIM/DJI_001/DJI_0001.MP4", bytes: 500, mtime: t.addingTimeInterval(1))
+        try Fx.file(v, "DCIM/DJI_001/DJI_0001.SRT", bytes: 25, mtime: t.addingTimeInterval(1))
+        try Fx.file(v, "DCIM/DJI_001/DJI_0001.LRF", bytes: 75, mtime: t.addingTimeInterval(1))
+
+        let items = try CardScanner(metadata: FixedReader(map: [:]), includeProxies: true)
+            .scan(volumeRoot: v)
+        #expect(items.count == 2)
+
+        let photo = try #require(items.first { $0.id == "DCIM/DJI_001/DJI_0001.JPG" })
+        let video = try #require(items.first { $0.id == "DCIM/DJI_001/DJI_0001.MP4" })
+
+        #expect(photo.sidecars.isEmpty)
+        #expect(photo.totalBytes == 100)
+        #expect(video.sidecars.map(\.url.lastPathComponent) == ["DJI_0001.LRF", "DJI_0001.SRT"])
+        #expect(video.totalBytes == 600)
+        #expect(items.reduce(Int64(0)) { $0 + $1.totalBytes } == 700)
+        #expect(ImportPlanner.requiredBytes(items) == 700)
+
+        // With includeProxies: false, .SRT still attaches only to the video and .LRF is excluded.
+        let plainItems = try CardScanner(metadata: FixedReader(map: [:]), includeProxies: false)
+            .scan(volumeRoot: v)
+        let plainPhoto = try #require(plainItems.first { $0.id == "DCIM/DJI_001/DJI_0001.JPG" })
+        let plainVideo = try #require(plainItems.first { $0.id == "DCIM/DJI_001/DJI_0001.MP4" })
+        #expect(plainPhoto.sidecars.isEmpty)
+        #expect(plainVideo.sidecars.map(\.url.lastPathComponent) == ["DJI_0001.SRT"])
+        #expect(ImportPlanner.requiredBytes(plainItems) == 625)
+    }
+
+    @Test("QA-012 shared photo stems attach sidecar deterministically to exactly one item")
+    func sharedPhotoStemAttachesSidecarOnce() throws {
+        let v = try Fx.tempDir()
+        let t = Fx.date("2026-11-17 10:00:00")
+        try Fx.file(v, "DCIM/100MSDCF/DSC00001.ARW", bytes: 400, mtime: t)
+        try Fx.file(v, "DCIM/100MSDCF/DSC00001.JPG", bytes: 150, mtime: t)
+        try Fx.file(v, "DCIM/100MSDCF/DSC00001.XML", bytes: 30, mtime: t)
+
+        let items = try CardScanner(metadata: FixedReader(map: [:])).scan(volumeRoot: v)
+        #expect(items.count == 2)
+
+        let arw = try #require(items.first { $0.id == "DCIM/100MSDCF/DSC00001.ARW" })
+        let jpg = try #require(items.first { $0.id == "DCIM/100MSDCF/DSC00001.JPG" })
+
+        #expect(arw.sidecars.map(\.url.lastPathComponent) == ["DSC00001.XML"])
+        #expect(jpg.sidecars.isEmpty)
+        let allAttachedSidecars = items.flatMap(\.sidecars).map(\.url.lastPathComponent)
+        #expect(allAttachedSidecars == ["DSC00001.XML"])
+        #expect(items.reduce(Int64(0)) { $0 + $1.totalBytes } == 580)
+        #expect(ImportPlanner.requiredBytes(items) == 580)
+    }
 }
