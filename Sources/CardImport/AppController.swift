@@ -165,6 +165,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     }
 
     func cardRemoved(volumeURL: URL) {
+        Thumbnails.shared.clear()
         switch phase {
         case .scanning, .review:
             duplicateRefreshTask?.cancel()
@@ -187,6 +188,9 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     // MARK: Scanning
 
     private func beginScan(_ card: MountedCard) {
+        if currentCard != card {
+            Thumbnails.shared.clear()
+        }
         duplicateRefreshTask?.cancel()
         duplicateRefreshTask = nil
         phase = .scanning(card)

@@ -50,6 +50,31 @@ enum Keychain {
 }
 
 enum Fmt {
+    private final class DateFormatterCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var formatters: [String: DateFormatter] = [:]
+
+        func format(_ date: Date, template: String, timeZone: TimeZone) -> String {
+            let key = "\(template)|\(timeZone.identifier)"
+            return lock.withLock {
+                let formatter: DateFormatter
+                if let cached = formatters[key] {
+                    formatter = cached
+                } else {
+                    let created = DateFormatter()
+                    created.locale = Locale(identifier: "en_US")
+                    created.timeZone = timeZone
+                    created.setLocalizedDateFormatFromTemplate(template)
+                    formatters[key] = created
+                    formatter = created
+                }
+                return formatter.string(from: date)
+            }
+        }
+    }
+
+    private static let dateFormatters = DateFormatterCache()
+
     static func plural(_ n: Int, _ singular: String, _ pluralForm: String? = nil) -> String {
         "\(n) \(n == 1 ? singular : (pluralForm ?? singular + "s"))"
     }
@@ -58,17 +83,9 @@ enum Fmt {
         ByteCountFormatter.string(fromByteCount: n, countStyle: .file)
     }
 
-    private static func formatter(_ template: String, _ tz: TimeZone = .current) -> DateFormatter {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US")
-        f.timeZone = tz
-        f.setLocalizedDateFormatFromTemplate(template)
-        return f
-    }
-
-    static func monthDay(_ d: Date) -> String { formatter("MMMd").string(from: d) }
-    static func dayHeader(_ d: Date) -> String { formatter("EEEMMMd").string(from: d) }
-    static func dateTime(_ d: Date, _ tz: TimeZone = .current) -> String { formatter("MMMdjmm", tz).string(from: d) }
+    static func monthDay(_ d: Date) -> String { dateFormatters.format(d, template: "MMMd", timeZone: .current) }
+    static func dayHeader(_ d: Date) -> String { dateFormatters.format(d, template: "EEEMMMd", timeZone: .current) }
+    static func dateTime(_ d: Date, _ tz: TimeZone = .current) -> String { dateFormatters.format(d, template: "MMMdjmm", timeZone: tz) }
 
     static func zoneLabel(_ tz: TimeZone, at date: Date = Date()) -> String {
         let off = TimeOffsetAdvisor.format(TimeInterval(tz.secondsFromGMT(for: date)))
@@ -121,12 +138,26 @@ enum Fmt {
 /// Small thumbnail cache backed by CGImageSourceCreateThumbnailAtIndex.
 final class Thumbnails: @unchecked Sendable {
     static let shared = Thumbnails()
-    private let cache = NSCache<NSURL, NSImage>()
+    private let cache = NSCache<NSString, NSImage>()
 
-    func cached(_ url: URL) -> NSImage? { cache.object(forKey: url as NSURL) }
+    init() {
+        cache.countLimit = 400
+    }
+
+    private func cacheKey(_ url: URL, maxPixel: Int) -> NSString {
+        "\(url.path)#\(maxPixel)" as NSString
+    }
+
+    func cached(_ url: URL, maxPixel: Int) -> NSImage? {
+        cache.object(forKey: cacheKey(url, maxPixel: maxPixel))
+    }
+
+    func clear() {
+        cache.removeAllObjects()
+    }
 
     func load(_ url: URL, maxPixel: Int) async -> NSImage? {
-        if let hit = cached(url) { return hit }
+        if let hit = cached(url, maxPixel: maxPixel) { return hit }
         let image: NSImage? = await Task.detached(priority: .utility) {
             let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
                                          kCGImageSourceCreateThumbnailWithTransform: true,
@@ -136,7 +167,7 @@ final class Thumbnails: @unchecked Sendable {
                   let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
             return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
         }.value
-        if let image { cache.setObject(image, forKey: url as NSURL) }
+        if let image { cache.setObject(image, forKey: cacheKey(url, maxPixel: maxPixel)) }
         return image
     }
 
@@ -144,7 +175,7 @@ final class Thumbnails: @unchecked Sendable {
     /// Returns nil when the clip has no proxy, so the caller keeps its film icon.
     func loadVideo(_ item: MediaItem, maxPixel: Int) async -> NSImage? {
         guard let proxy = Self.proxyURL(for: item) else { return nil }
-        if let hit = cached(proxy) { return hit }
+        if let hit = cached(proxy, maxPixel: maxPixel) { return hit }
         // .LRF has an unknown extension, so tell AVFoundation it is MP4.
         let asset = AVURLAsset(url: proxy, options: [AVURLAssetOverrideMIMETypeKey: "video/mp4"])
         let generator = AVAssetImageGenerator(asset: asset)
@@ -161,7 +192,7 @@ final class Thumbnails: @unchecked Sendable {
         }
         guard let cg else { return nil }
         let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
-        cache.setObject(image, forKey: proxy as NSURL)
+        cache.setObject(image, forKey: cacheKey(proxy, maxPixel: maxPixel))
         return image
     }
 

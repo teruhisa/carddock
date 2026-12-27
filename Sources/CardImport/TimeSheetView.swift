@@ -135,6 +135,11 @@ struct TimeSheetView: View {
         model.setManualOffset(((model.photoOffset + seconds) / 60).rounded() * 60)
     }
 
+    private struct ZoneOption: Identifiable {
+        let id: String
+        let label: String
+    }
+
     private func zoneRow(at date: Date) -> some View {
         HStack(spacing: 8) {
             Text("Photos were taken in:").font(.caption)
@@ -143,8 +148,8 @@ struct TimeSheetView: View {
                 model.targetTimeZone = tz
                 if let a = model.anchor { model.setAnchor(cameraItemID: a.cameraItemID, phoneDate: a.phoneDate) }
             })) {
-                ForEach(Self.zoneIDs, id: \.self) { id in
-                    Text(TimeZone(identifier: id).map { Fmt.zoneLabel($0, at: date) } ?? id).tag(id)
+                ForEach(Self.zoneOptions(at: date)) { option in
+                    Text(option.label).tag(option.id)
                 }
             }
             .labelsHidden()
@@ -153,11 +158,26 @@ struct TimeSheetView: View {
         }
     }
 
-    private static let zoneIDs: [String] = {
+    private static let knownZones: [(id: String, tz: TimeZone?)] = {
         var ids = TimeZone.knownTimeZoneIdentifiers
         if !ids.contains(TimeZone.current.identifier) { ids.append(TimeZone.current.identifier) }
-        return ids.sorted()
+        return ids.sorted().map { ($0, TimeZone(identifier: $0)) }
     }()
+
+    @MainActor
+    private static var zoneOptionsCache: [Int: [ZoneOption]] = [:]
+
+    @MainActor
+    private static func zoneOptions(at date: Date) -> [ZoneOption] {
+        let bucket = Int(floor(date.timeIntervalSince1970 / 900))
+        if let cached = zoneOptionsCache[bucket] { return cached }
+        let options = knownZones.map { entry in
+            ZoneOption(id: entry.id, label: entry.tz.map { Fmt.zoneLabel($0, at: date) } ?? entry.id)
+        }
+        if zoneOptionsCache.count >= 32 { zoneOptionsCache.removeAll(keepingCapacity: true) }
+        zoneOptionsCache[bucket] = options
+        return options
+    }
 
     // MARK: Google Photos anchor
 
