@@ -353,6 +353,9 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         panel.prompt = "Choose"
         panel.message = "Choose where event folders are created."
         panel.directoryURL = startingAt
+        let previousBehavior = popover.behavior
+        popover.behavior = .applicationDefined
+        defer { popover.behavior = previousBehavior }
         NSApp.activate(ignoringOtherApps: true)
         return panel.runModal() == .OK ? panel.url : nil
     }

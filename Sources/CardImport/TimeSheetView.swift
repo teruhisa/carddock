@@ -13,12 +13,14 @@ struct TimeSheetView: View {
 
     var body: some View {
         let list = photos
+        let safeIndex = list.indices.contains(refIndex) ? refIndex : 0
         VStack(alignment: .leading, spacing: 12) {
             Text("Adjust photo time").font(.system(size: 14, weight: .semibold))
-            if let ref = list.indices.contains(refIndex) ? list[refIndex] : list.first {
-                reference(ref, count: list.count)
+            if list.indices.contains(safeIndex) {
+                let ref = list[safeIndex]
+                reference(ref, index: safeIndex, count: list.count)
                 stepperRow
-                zoneRow
+                zoneRow(at: ref.captureDate)
                 if app.googleConfig != nil { anchorBox(ref) }
                 Text("Applies to all \(list.count) selected photos. It is written to the copies only, and files on the card are never changed.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -28,13 +30,13 @@ struct TimeSheetView: View {
             HStack {
                 Spacer()
                 Button("Cancel") { restore(); close() }
-                Button("Apply \(TimeOffsetAdvisor.format(model.photoOffset))") { close() }
+                    .keyboardShortcut(.cancelAction)
+                Button(model.photoOffset == 0 ? "Apply (off)" : "Apply \(TimeOffsetAdvisor.format(model.photoOffset))") { close() }
                     .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             }
         }
         .onAppear {
             snapshot = (model.photoOffset, model.anchor, model.targetTimeZone)
-            if model.photoOffset == 0, model.anchor == nil, let s = model.suggestedOffset { model.setManualOffset(s) }
             if let a = model.anchor, let i = photos.firstIndex(where: { $0.id == a.cameraItemID }) { refIndex = i }
         }
     }
@@ -53,7 +55,7 @@ struct TimeSheetView: View {
 
     // MARK: Reference
 
-    private func reference(_ ref: MediaItem, count: Int) -> some View {
+    private func reference(_ ref: MediaItem, index: Int, count: Int) -> some View {
         HStack(alignment: .top, spacing: 12) {
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.2))
@@ -67,7 +69,12 @@ struct TimeSheetView: View {
             }
             .frame(width: 180, height: 120)
             .clipShape(RoundedRectangle(cornerRadius: 8))
-            .task(id: ref.id) { refImage = await Thumbnails.shared.load(ref.url, maxPixel: 480) }
+            .task(id: ref.id) {
+                refImage = nil
+                let loaded = await Thumbnails.shared.load(ref.url, maxPixel: 480)
+                guard !Task.isCancelled else { return }
+                refImage = loaded
+            }
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(ref.url.lastPathComponent).fontWeight(.semibold)
@@ -84,9 +91,11 @@ struct TimeSheetView: View {
                 }
                 .font(.caption).monospacedDigit()
                 HStack(spacing: 6) {
-                    Button("‹") { refIndex = (refIndex - 1 + count) % max(count, 1) }
-                    Text("Photo \(refIndex + 1) of \(count)").font(.caption).foregroundStyle(.secondary)
-                    Button("›") { refIndex = (refIndex + 1) % max(count, 1) }
+                    Button("‹") { refIndex = (index - 1 + count) % max(count, 1) }
+                        .disabled(count <= 1)
+                    Text("Photo \(index + 1) of \(count)").font(.caption).foregroundStyle(.secondary)
+                    Button("›") { refIndex = (index + 1) % max(count, 1) }
+                        .disabled(count <= 1)
                 }
                 .controlSize(.small)
                 Text("Choose a recognizable shot, such as a sign, a landmark or a clock, to compare against.")
@@ -115,6 +124,9 @@ struct TimeSheetView: View {
             if let sug = model.suggestedOffset, abs(sug - model.photoOffset) > 0.5 {
                 Button("Time-zone guess \(TimeOffsetAdvisor.format(sug))") { model.setManualOffset(sug) }
             }
+            if model.photoOffset != 0 || model.anchor != nil {
+                Button("Reset") { model.setManualOffset(0) }
+            }
         }
         .controlSize(.small)
     }
@@ -123,7 +135,7 @@ struct TimeSheetView: View {
         model.setManualOffset(((model.photoOffset + seconds) / 60).rounded() * 60)
     }
 
-    private var zoneRow: some View {
+    private func zoneRow(at date: Date) -> some View {
         HStack(spacing: 8) {
             Text("Photos were taken in:").font(.caption)
             Picker("", selection: Binding(get: { model.targetTimeZone.identifier }, set: { id in
@@ -132,7 +144,7 @@ struct TimeSheetView: View {
                 if let a = model.anchor { model.setAnchor(cameraItemID: a.cameraItemID, phoneDate: a.phoneDate) }
             })) {
                 ForEach(Self.zoneIDs, id: \.self) { id in
-                    Text(TimeZone(identifier: id).map { Fmt.zoneLabel($0) } ?? id).tag(id)
+                    Text(TimeZone(identifier: id).map { Fmt.zoneLabel($0, at: date) } ?? id).tag(id)
                 }
             }
             .labelsHidden()

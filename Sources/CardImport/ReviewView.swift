@@ -423,10 +423,11 @@ struct ReviewView: View {
                 Spacer()
                 Button("Adjust…") { app.showTimeSheet = true }.controlSize(.small)
             }
-            if let sug = model.suggestedOffset, model.photoOffset == 0, let cam = cameraOffset {
+            if let sug = model.suggestedOffset, model.photoOffset == 0,
+               let photo = firstOffsetPhoto, let cam = photo.cameraUTCOffsetSeconds {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle")
-                    Text("The camera clock is on UTC\(TimeOffsetAdvisor.format(TimeInterval(cam))), but photos were taken in \(Fmt.zoneLabel(model.targetTimeZone)).")
+                    Text("The camera clock is on UTC\(TimeOffsetAdvisor.format(TimeInterval(cam))), but photos were taken in \(Fmt.zoneLabel(model.targetTimeZone, at: photo.captureDate)).")
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
                     Button("Use \(TimeOffsetAdvisor.format(sug))") { model.setManualOffset(sug) }
@@ -442,8 +443,8 @@ struct ReviewView: View {
         .background(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.1)))
     }
 
-    private var cameraOffset: Int? {
-        model.importItems.first { $0.kind == .photo && $0.cameraUTCOffsetSeconds != nil }?.cameraUTCOffsetSeconds
+    private var firstOffsetPhoto: MediaItem? {
+        model.importItems.first { $0.kind == .photo && $0.cameraUTCOffsetSeconds != nil }
     }
 }
 
