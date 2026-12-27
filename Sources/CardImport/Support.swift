@@ -50,6 +50,10 @@ enum Keychain {
 }
 
 enum Fmt {
+    static func plural(_ n: Int, _ singular: String, _ pluralForm: String? = nil) -> String {
+        "\(n) \(n == 1 ? singular : (pluralForm ?? singular + "s"))"
+    }
+
     static func bytes(_ n: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: n, countStyle: .file)
     }

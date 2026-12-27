@@ -17,8 +17,14 @@ struct ReviewView: View {
                     modeRow
                     summaryBox
                     if model.importItems.contains(where: { $0.kind == .photo }) { timeCard }
-                    ForEach(model.dayGroups, id: \.day) { group in
-                        DaySection(model: model, group: group)
+                    if model.items.isEmpty {
+                        emptyState("No photos or videos found on this card.")
+                    } else if !hasVisibleItems {
+                        emptyState(emptyFilterMessage)
+                    } else {
+                        ForEach(model.dayGroups, id: \.day) { group in
+                            DaySection(model: model, group: group)
+                        }
                     }
                 }
                 .padding(.horizontal, 14).padding(.vertical, 12)
@@ -28,7 +34,7 @@ struct ReviewView: View {
                 .padding(.horizontal, 14).padding(.vertical, 12)
         }
         .onAppear { if model.eventName.isEmpty { nameFocused = true } }
-        .alert("Delete \(model.importItems.count) files from the card after import?", isPresented: $confirmDelete) {
+        .alert("Delete \(Fmt.plural(model.importItems.count, "file")) from the card after import?", isPresented: $confirmDelete) {
             Button("Cancel", role: .cancel) {}
             Button("Delete after import", role: .destructive) { model.deleteAfterImport = true }
         } message: {
@@ -117,7 +123,7 @@ struct ReviewView: View {
         return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(summaryTitle(s)).font(.system(size: 15, weight: .semibold))
-                Text("\(s.photos) photos · \(s.videos) videos · \(Fmt.bytes(s.bytes))")
+                Text("\(Fmt.plural(s.photos, "photo")) · \(Fmt.plural(s.videos, "video")) · \(Fmt.bytes(s.bytes))")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -135,7 +141,32 @@ struct ReviewView: View {
     private func summaryTitle(_ s: SelectionSummary) -> String {
         guard let first = s.first, let last = s.last else { return "Nothing selected" }
         let range = s.dayCount > 1 ? "\(Fmt.monthDay(first)) – \(Fmt.monthDay(last))" : Fmt.monthDay(first)
-        return "\(range) · \(s.dayCount) day\(s.dayCount == 1 ? "" : "s")"
+        return "\(range) · \(Fmt.plural(s.dayCount, "day"))"
+    }
+
+    private var hasVisibleItems: Bool {
+        switch model.filter {
+        case .all: return !model.items.isEmpty
+        case .photos: return model.items.contains { $0.kind == .photo }
+        case .videos: return model.items.contains { $0.kind == .video }
+        }
+    }
+
+    private var emptyFilterMessage: String {
+        switch model.filter {
+        case .photos: return "No photos on this card."
+        case .videos: return "No videos on this card."
+        case .all: return "No photos or videos found on this card."
+        }
+    }
+
+    private func emptyState(_ message: String) -> some View {
+        Text(message)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 40)
     }
 
     // MARK: Footer
@@ -232,6 +263,7 @@ struct ReviewView: View {
             Picker("", selection: Binding(get: { isExisting }, set: { existing in
                 if existing {
                     wantsExisting = true
+                    nameError = false
                     if let first = model.suggestedExisting ?? model.existingFolders.first {
                         model.target = .existing(first.name)
                     }
@@ -256,7 +288,13 @@ struct ReviewView: View {
                     .focused($nameFocused)
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.red, lineWidth: nameError ? 2 : 0))
                     .onSubmit { attemptImport() }
-                    .onChange(of: model.eventName) { _, v in if !v.isEmpty { nameError = false } }
+                    .onChange(of: model.eventName) { _, v in
+                        if !ImportPlanner.sanitize(v).isEmpty { nameError = false }
+                    }
+                if nameError {
+                    Text("Enter an event name (letters or numbers required).")
+                        .font(.caption).foregroundStyle(.red)
+                }
                 if let suggestion = model.suggestedExisting {
                     Button {
                         wantsExisting = true
@@ -457,14 +495,17 @@ struct DaySection: View {
     var body: some View {
         let visible = group.items.filter(matchesFilter)
         if !visible.isEmpty {
-            let selected = group.items.filter { model.selectedIDs.contains($0.id) }.count
+            let visibleSelected = visible.filter { model.selectedIDs.contains($0.id) }.count
+            let allVisibleSelected = visibleSelected == visible.count
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Text(Fmt.dayHeader(group.day)).fontWeight(.semibold)
-                    Text("\(selected)/\(group.items.count) selected").foregroundStyle(.secondary)
+                    Text("\(visibleSelected)/\(visible.count) selected").foregroundStyle(.secondary)
                     Spacer()
-                    Button(selected == group.items.count ? "Deselect day" : "Select day") { model.toggleDay(group.day) }
-                        .buttonStyle(.link)
+                    Button(allVisibleSelected ? "Deselect day" : "Select day") {
+                        toggleVisible(visible, allSelected: allVisibleSelected)
+                    }
+                    .buttonStyle(.link)
                 }
                 .font(.caption)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 4)], spacing: 4) {
@@ -475,7 +516,23 @@ struct DaySection: View {
                     }
                 }
             }
-            .opacity(selected == 0 ? 0.45 : 1)
+            .opacity(visibleSelected == 0 ? 0.45 : 1)
+        }
+    }
+
+    private func toggleVisible(_ visible: [MediaItem], allSelected: Bool) {
+        if model.filter == .all {
+            model.toggleDay(group.day)
+            return
+        }
+        if allSelected {
+            for item in visible where model.selectedIDs.contains(item.id) {
+                model.toggle(item.id)
+            }
+        } else {
+            for item in visible where !model.selectedIDs.contains(item.id) {
+                model.toggle(item.id)
+            }
         }
     }
 
@@ -515,7 +572,7 @@ struct ThumbCell: View {
             }
             .frame(width: 15, height: 15).padding(3)
         }
-        .overlay(alignment: .bottomLeading) {
+        .overlay(alignment: .topLeading) {
             if item.kind == .video {
                 Text("▶ \(item.url.pathExtension.uppercased())")
                     .font(.system(size: 9, weight: .semibold)).foregroundStyle(.white)

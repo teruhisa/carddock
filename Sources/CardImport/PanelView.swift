@@ -93,7 +93,7 @@ struct HeaderView: View {
 
     private func subtitle(_ card: MountedCard) -> String {
         var parts: [String] = []
-        if case .review(let m) = app.phase { parts.append("\(m.items.count) files") }
+        if case .review(let m) = app.phase { parts.append(Fmt.plural(m.items.count, "file")) }
         if let last = app.currentRecord?.lastImportAt {
             parts.append("last import \(Fmt.monthDay(last))")
         } else {
@@ -140,7 +140,7 @@ struct CopyingView: View {
             Text("Importing to “\(state.folderName)”").font(.system(size: 14, weight: .semibold))
             ProgressView(value: p.fraction)
             HStack {
-                Text("\(p.filesDone) of \(p.filesTotal) files")
+                Text("\(p.filesDone) of \(Fmt.plural(p.filesTotal, "file"))")
                 Spacer()
                 Text("\(Fmt.bytes(p.bytesDone)) of \(Fmt.bytes(p.bytesTotal))")
                 Spacer()
@@ -151,7 +151,7 @@ struct CopyingView: View {
             VStack(alignment: .leading, spacing: 6) {
                 step("Checked free space", .done)
                 step("Created folders", .done)
-                step("Copying and verifying \(p.filesTotal) files", done ? .done : .active)
+                step("Copying and verifying \(Fmt.plural(p.filesTotal, "file"))", done ? .done : .active)
                 if let t = state.writesTime { step("Writing corrected photo times (\(t))", done ? .done : .active) }
                 if state.deletes { step("Deleting verified files from card", done ? .active : .pending) }
                 if state.ejects { step("Ejecting card", .pending) }
@@ -205,20 +205,21 @@ struct DoneView: View {
             }
             Text(r.cancelled ? "Import cancelled" : ok ? "Import complete" : "Import finished with problems")
                 .font(.system(size: 15, weight: .semibold))
-            Text("\(r.importedItemIDs.count) files · \(r.photoCount) photos, \(r.videoCount) videos · verified")
+            let summary = "\(Fmt.plural(r.importedItemIDs.count, "file")) · \(Fmt.plural(r.photoCount, "photo")), \(Fmt.plural(r.videoCount, "video"))"
+            Text(r.importedItemIDs.isEmpty ? summary : "\(summary) · verified")
                 .font(.callout).foregroundStyle(.secondary)
             Text(r.eventFolder.path).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             if !r.failed.isEmpty {
-                Text("\(r.failed.count) file(s) failed verification and stay on the card:\n" +
+                Text("\(Fmt.plural(r.failed.count, "file")) failed verification and \(r.failed.count == 1 ? "stays" : "stay") on the card:\n" +
                      r.failed.prefix(5).map(\.lastPathComponent).joined(separator: ", "))
                     .font(.caption).foregroundStyle(.red).multilineTextAlignment(.center)
             }
             if !r.timeShiftFailures.isEmpty {
-                Text("Photo time could not be written to \(r.timeShiftFailures.count) file(s).")
+                Text("Photo time could not be written to \(Fmt.plural(r.timeShiftFailures.count, "file")).")
                     .font(.caption).foregroundStyle(.orange)
             }
             if !r.deletedFromCard.isEmpty {
-                Text("Deleted \(r.deletedFromCard.count) verified file(s) from the card.").font(.caption).foregroundStyle(.secondary)
+                Text("Deleted \(Fmt.plural(r.deletedFromCard.count, "verified file")) from the card.").font(.caption).foregroundStyle(.secondary)
             }
             if state.ejected { Text("Card ejected. You can remove it now.").font(.caption).foregroundStyle(.secondary) }
             if let e = app.importError { Text(e).font(.caption).foregroundStyle(.red) }

@@ -22,7 +22,7 @@ struct TimeSheetView: View {
                 stepperRow
                 zoneRow(at: ref.captureDate)
                 if app.googleConfig != nil { anchorBox(ref) }
-                Text("Applies to all \(list.count) selected photos. It is written to the copies only, and files on the card are never changed.")
+                Text("Applies to \(list.count == 1 ? "the 1 selected photo" : "all \(list.count) selected photos"). It is written to the copies only, and files on the card are never changed.")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 Text("No photos are selected.").foregroundStyle(.secondary)
