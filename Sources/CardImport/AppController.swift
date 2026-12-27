@@ -54,6 +54,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     @ObservationIgnored private var pendingCard: MountedCard?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var googleTask: Task<Void, Never>?
+    @ObservationIgnored private var googleTaskID: UUID?
     @ObservationIgnored private var duplicateRefreshTask: Task<Void, Never>?
 
     nonisolated static let notificationCategory = "IMPORT_DONE"
@@ -570,6 +571,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     func cancelGooglePick() {
         googleTask?.cancel()
         googleTask = nil
+        googleTaskID = nil
         googleBusy = false
         googleStatus = nil
     }
@@ -579,8 +581,19 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         guard let auth = googleAuth, !googleBusy else { return }
         googleBusy = true
         googleStatus = nil
+        let taskID = UUID()
+        googleTaskID = taskID
         googleTask = Task {
-            defer { self.googleBusy = false; self.googleTask = nil }
+            defer {
+                if self.googleTaskID == taskID {
+                    self.googleBusy = false
+                    self.googleTask = nil
+                    self.googleTaskID = nil
+                }
+            }
+            let client = GooglePhotosPickerClient(http: URLSessionHTTPClient(),
+                                                  accessToken: { try await auth.validAccessToken() })
+            var sessionID: String?
             do {
                 if !auth.hasStoredToken {
                     self.googleStatus = "Signing in to Google…"
@@ -589,9 +602,8 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
                 } else if self.preferences.googleAccountEmail == nil {
                     self.updatePreferences { $0.googleAccountEmail = "Google account" }
                 }
-                let client = GooglePhotosPickerClient(http: URLSessionHTTPClient(),
-                                                      accessToken: { try await auth.validAccessToken() })
                 var session = try await client.createSession()
+                sessionID = session.id
                 if let url = URL(string: session.pickerURL.absoluteString + "/autoclose") {
                     NSWorkspace.shared.open(url)
                 }
@@ -599,6 +611,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
                 let deadline = Date().addingTimeInterval(10 * 60)
                 while !session.mediaItemsSet {
                     guard Date() < deadline else {
+                        sessionID = nil
                         try? await client.deleteSession(id: session.id)
                         self.googleStatus = "Timed out waiting for a pick. Try again."
                         return
@@ -607,6 +620,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
                     session = try await client.getSession(id: session.id)
                 }
                 let photos = try await client.pickedPhotos(sessionID: session.id)
+                sessionID = nil
                 try? await client.deleteSession(id: session.id)
                 guard let first = photos.first else {
                     self.googleStatus = "No photo was picked."
@@ -615,13 +629,26 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
                 model.setAnchor(cameraItemID: cameraItemID, phoneDate: first.createTime)
                 self.googleStatus = nil
                 self.showPopover()
-            } catch is CancellationError {
-                self.googleStatus = nil
+            } catch where error is CancellationError || (Task.isCancelled && (error as? URLError)?.code == .cancelled) {
+                if let id = sessionID {
+                    sessionID = nil
+                    Task.detached { try? await client.deleteSession(id: id) }
+                }
+                if self.googleTaskID == taskID { self.googleStatus = nil }
             } catch GoogleAuthError.cancelled {
-                self.googleStatus = nil
+                if self.googleTaskID == taskID { self.googleStatus = nil }
             } catch {
-                self.googleStatus = "Google Photos: \(error.localizedDescription)"
-                self.showPopover()
+                if let id = sessionID {
+                    sessionID = nil
+                    Task.detached { try? await client.deleteSession(id: id) }
+                }
+                if !auth.hasStoredToken && self.preferences.googleAccountEmail != nil {
+                    self.updatePreferences { $0.googleAccountEmail = nil }
+                }
+                if self.googleTaskID == taskID {
+                    self.googleStatus = "Google Photos: \(error.localizedDescription)"
+                    self.showPopover()
+                }
             }
         }
     }

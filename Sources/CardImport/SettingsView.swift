@@ -57,7 +57,7 @@ struct SettingsView: View {
                 if app.googleConfig != nil {
                     section("Time anchor") {
                         line("Google Photos") {
-                            if let email = app.preferences.googleAccountEmail {
+                            if app.googleConnected, let email = app.preferences.googleAccountEmail {
                                 Text(email).font(.caption).foregroundStyle(.secondary)
                                 Button("Disconnect") { app.disconnectGoogle() }.controlSize(.small)
                             } else {

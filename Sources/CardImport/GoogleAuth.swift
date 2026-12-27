@@ -31,23 +31,44 @@ final class GoogleAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
 
     /// Runs the browser sign-in. Returns the account email when the id_token carries one.
     func signIn() async throws -> String? {
+        try Task.checkCancellation()
         let verifier = PKCE.makeVerifier()
         let state = UUID().uuidString
         let url = GoogleOAuth.authorizationURL(config: config, challenge: PKCE.challenge(for: verifier), state: state)
         let scheme = URLComponents(string: config.redirectURI)?.scheme ?? config.redirectURI
 
-        let callback: URL = try await withCheckedThrowingContinuation { cont in
-            let s = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { url, error in
-                if let url { cont.resume(returning: url) }
-                else if let e = error as? ASWebAuthenticationSessionError, e.code == .canceledLogin { cont.resume(throwing: GoogleAuthError.cancelled) }
-                else { cont.resume(throwing: error ?? GoogleAuthError.noCode) }
+        let gate = ContinuationGate<URL>()
+        let callback: URL = try await withTaskCancellationHandler {
+            defer { self.session = nil }
+            return try await withCheckedThrowingContinuation { cont in
+                gate.install(cont)
+                guard !Task.isCancelled else {
+                    gate.resume(with: .failure(CancellationError()))
+                    return
+                }
+                let s = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { url, error in
+                    if let url {
+                        gate.resume(with: .success(url))
+                    } else if let e = error as? ASWebAuthenticationSessionError, e.code == .canceledLogin {
+                        gate.resume(with: .failure(GoogleAuthError.cancelled))
+                    } else {
+                        gate.resume(with: .failure(error ?? GoogleAuthError.noCode))
+                    }
+                }
+                s.presentationContextProvider = self
+                s.prefersEphemeralWebBrowserSession = false
+                self.session = s
+                if !s.start() {
+                    self.session = nil
+                    gate.resume(with: .failure(GoogleAuthError.cancelled))
+                }
             }
-            s.presentationContextProvider = self
-            s.prefersEphemeralWebBrowserSession = false
-            session = s
-            if !s.start() { cont.resume(throwing: GoogleAuthError.cancelled) }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.session?.cancel()
+                gate.resume(with: .failure(CancellationError()))
+            }
         }
-        session = nil
 
         let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
         guard items.first(where: { $0.name == "state" })?.value == state else { throw GoogleAuthError.stateMismatch }
@@ -87,7 +108,11 @@ final class GoogleAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         guard (200..<300).contains(status) else {
-            if status == 400 || status == 401 { Keychain.delete() }
+            if status == 400 || status == 401 {
+                Keychain.delete()
+                accessToken = nil
+                accessTokenExpiry = .distantPast
+            }
             throw GoogleAuthError.tokenExchange((json["error_description"] as? String) ?? (json["error"] as? String) ?? "HTTP \(status)")
         }
         return json
@@ -110,6 +135,44 @@ final class GoogleAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
             w.center()
             anchorWindow = w
             return w
+        }
+    }
+}
+
+/// Ensures a `CheckedContinuation` is resumed at most once across racing callbacks, `start() == false`, and cancellation.
+private final class ContinuationGate<T: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<T, Error>?
+    private var pendingResult: Result<T, Error>?
+    private var resumed = false
+
+    func install(_ continuation: CheckedContinuation<T, Error>) {
+        lock.lock()
+        if let result = pendingResult, !resumed {
+            resumed = true
+            pendingResult = nil
+            lock.unlock()
+            continuation.resume(with: result)
+            return
+        }
+        self.continuation = continuation
+        lock.unlock()
+    }
+
+    func resume(with result: Result<T, Error>) {
+        lock.lock()
+        guard !resumed && pendingResult == nil else {
+            lock.unlock()
+            return
+        }
+        if let cont = continuation {
+            resumed = true
+            continuation = nil
+            lock.unlock()
+            cont.resume(with: result)
+        } else {
+            pendingResult = result
+            lock.unlock()
         }
     }
 }
