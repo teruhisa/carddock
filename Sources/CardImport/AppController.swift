@@ -159,6 +159,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
             pendingCard = card
             return
         }
+        showingSettings = false
         beginScan(card)
         if openPanel { showPopover() }
     }
@@ -171,10 +172,16 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
             phase = .idle
             currentCard = nil
             showTimeSheet = false
+        case .done:
+            if let card = currentCard, Self.sameVolume(card.volumeURL, volumeURL) {
+                currentCard = nil
+            }
         default:
             break
         }
-        if pendingCard?.volumeURL == volumeURL { pendingCard = nil }
+        if let pending = pendingCard, Self.sameVolume(pending.volumeURL, volumeURL) {
+            pendingCard = nil
+        }
     }
 
     // MARK: Scanning
@@ -365,7 +372,12 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
 
     func startImport(_ model: ImportSessionModel) {
         let request: ImportRequest
-        do { request = try model.makeRequest() } catch { return }
+        do {
+            request = try model.makeRequest()
+        } catch {
+            importError = Self.describe(error)
+            return
+        }
         let folder = request.existingFolderName
             ?? (try? ImportPlanner.folderName(eventName: request.eventName, items: request.items,
                                               photoOffset: request.photoOffset, calendar: request.calendar))
@@ -390,20 +402,28 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         statusItem.setBadge(false)
         statusItem.setProgress(0)
 
-        Task {
+        let onProgress: @Sendable (CopyProgress) -> Void = { [weak self] p in
+            guard let controller = self else { return }
+            Task { @MainActor in controller.updateProgress(p) }
+        }
+
+        Task { [weak self] in
             do {
-                let result = try await engine.run(request) { p in
-                    Task { @MainActor [weak self] in self?.updateProgress(p) }
-                }
-                self.finish(result: result, request: request, mode: mode, record: record,
-                            ejectWhenDone: ejectWhenDone, bytes: total)
+                let result = try await engine.run(request, progress: onProgress)
+                self?.finish(result: result, request: request, mode: mode, record: record,
+                             ejectWhenDone: ejectWhenDone, bytes: total)
             } catch {
+                if error as? ImportError == .existingFolderMissing {
+                    model.reloadExistingFolders()
+                    model.target = .newEvent
+                }
+                guard let self else { return }
                 self.statusItem.setProgress(nil)
                 self.statusItem.setBadge(self.currentCard != nil)
                 self.importError = Self.describe(error)
                 self.phase = .review(model)
             }
-            self.engine = nil
+            self?.engine = nil
         }
     }
 
@@ -419,10 +439,12 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     private func finish(result: ImportResult, request: ImportRequest, mode: SelectionMode, record: CardRecord,
                         ejectWhenDone: Bool, bytes: Int64) {
         statusItem.setProgress(nil)
-        let updated = CardLedger.updated(record, after: result, items: request.items, mode: mode,
-                                         eventName: Self.ledgerEventName(for: request), at: Date())
-        try? ledger.save(updated)
-        currentRecord = updated
+        if !result.importedItemIDs.isEmpty {
+            let updated = CardLedger.updated(record, after: result, items: request.items, mode: mode,
+                                             eventName: Self.ledgerEventName(for: request), at: Date())
+            try? ledger.save(updated)
+            currentRecord = updated
+        }
         updatePreferences { $0.destinationPath = request.destinationRoot.path }
 
         var ejected = false
@@ -441,6 +463,9 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
                 }
             }
         }
+        if ejected {
+            currentCard = nil
+        }
         phase = .done(DoneState(result: result, bytes: bytes, ejected: ejected))
         if !ejected { statusItem.setBadge(currentCard != nil) }
 
@@ -451,6 +476,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     }
 
     func dismissDone() {
+        importError = nil
         if let card = currentCard, coordinator.currentCard == card {
             beginScan(card)
         } else {
