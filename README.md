@@ -2,92 +2,48 @@
 
 # CardDock
 
-**Plug in your SD card. Get a verified, editor-ready event folder in under 30 seconds — right from your Mac menu bar.**
+**Plug in your camera card. Start a verified, editor-ready offload in seconds — right from your Mac menu bar.**
 
-[![CI](https://github.com/teruhisa/carddock/actions/workflows/ci.yml/badge.svg)](https://github.com/teruhisa/carddock/actions/workflows/ci.yml)
-[![Latest Release](https://img.shields.io/github/v/release/teruhisa/carddock?style=flat-square&label=Download&color=0A84FF)](https://github.com/teruhisa/carddock/releases/latest)
-[![macOS 14+](https://img.shields.io/badge/macOS-14%2B%20Sonoma-111317?style=flat-square&logo=apple&logoColor=white)](#installation)
-[![Verified Copies](https://img.shields.io/badge/Transfer-Verified%20Copies-30D158?style=flat-square)](#safe-verified-offloads--backup-drive)
-[![Free & Open Source](https://img.shields.io/badge/Price-Free%20%26%20MIT-6E7681?style=flat-square)](LICENSE)
+**[⬇ Download CardDock for macOS (.dmg)](https://github.com/teruhisa/carddock/releases/latest)** · macOS 14+ (Apple Silicon & Intel) · Free & Open Source
 
-[Features](#key-features) · [How It Works](#how-it-works) · [Supported Cameras](#supported-cameras--formats) · [Installation](#installation)
+[![Download](https://img.shields.io/github/v/release/teruhisa/carddock?style=flat-square&label=Release&color=0A84FF)](https://github.com/teruhisa/carddock/releases/latest)
+[![macOS 14+](https://img.shields.io/badge/macOS-14%2B%20Sonoma-30363D?style=flat-square&logo=apple&logoColor=white)](#installation)
+[![CI](https://img.shields.io/github/actions/workflow/status/teruhisa/carddock/ci.yml?style=flat-square&label=CI)](https://github.com/teruhisa/carddock/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-6E7681?style=flat-square)](LICENSE)
 
 </div>
 
 <p align="center">
-  <img src="assets/hero-banner.jpg" alt="CardDock macOS menu-bar popover showing a SONY SD card review grid, Hokkaido Trip event sidebar, +17:00 timezone sync badge, and Import 342 Files button" width="100%" />
+  <img src="assets/hero-banner.jpg" alt="CardDock macOS menu-bar popover showing a SONY camera card review grid, Hokkaido Trip event sidebar, +17:00 timezone offset badge, and Import 342 Files button" width="100%" />
 </p>
 
 <p align="center">
-  <em>Lives quietly in your menu bar until you insert a card. Review your shots by day, name your event, fix clock drift if needed, and import straight into clean folders for Lightroom, Capture One, DaVinci Resolve, or Final Cut Pro.</em>
+  <em>Skip digging through buried <code>DCIM</code> and <code>M4ROOT</code> folders. CardDock opens in your menu bar when you insert a card and copies verified photos, videos, and metadata straight into standard folders for Lightroom Classic, Capture One, DaVinci Resolve, or Final Cut Pro — with zero catalog lock-in.</em>
 </p>
-
----
-
-## Why CardDock?
-
-Getting footage off SD cards shouldn't slow down your edit. Most shooters end up digging through buried camera folders (`DCIM`, `M4ROOT/CLIP`), manually splitting photos from video clips, sorting out old shots left on the card, and realizing halfway through culling that their camera clock was still in another time zone.
-
-**CardDock** replaces that repetitive routine with a fast, visual menu-bar workflow — keeping your media in clean, standard folders on your Mac or external SSD with zero catalog lock-in.
 
 ---
 
 ## Key Features
 
-<p align="center">
-  <img src="assets/feature-showcase.jpg" alt="CardDock highlights: Smart Clustering merging SONY and DJI cards, EXIF Clock Sync with +17:00 offset, and verified copies with auto-eject" width="100%" />
-</p>
-
-### Built Around Your Kit (From First Launch)
-- **Quick First-Time Setup**: Pick the cameras and drones you shoot with on first launch — no clutter from drives or brands you don't own.
-- **Opens Automatically on Insert**: Plug in a matching SD card and CardDock pops open from the menu bar, ready to review in seconds.
-- **Remembers Every Card**: Recognizes each SD card you've imported before so you never waste time scrolling past last month's shoot.
-
 ### Smart Shoot Selection & Multi-Card Merging
-- **Finds Your Latest Shoot Automatically**: Choose **Since last import** for daily offloads, **Smart cluster** to automatically grab just your most recent trip or shoot (adjust the time gap with a simple slider), **Dates** for a custom range, or **All**.
-- **Skips Already-Imported Files**: Automatically checks your destination folder and deselects photos and clips you've already copied.
-- **Combine Multiple Cameras Into One Event**: Shooting with a mirrorless body *and* a drone or action cam? Import your first card, then plug in the second card and click the one-tap **`Add to <recent event>`** button to merge everything into the same folder without overwriting a single file.
 
-> [!TIP]
-> **Multi-camera shoots made effortless:** Import your Sony card into `2026-11-14 Hokkaido Trip` first. When you plug in your DJI drone card right after, click **`Add to 2026-11-14 Hokkaido Trip`** — your drone clips and `.SRT` telemetry files land neatly alongside your camera footage.
+- **Choose Your Kit Once**: Pick the cameras and drones you shoot with on first launch so unrelated drives stay out of the way. CardDock opens automatically from the menu bar whenever you insert a matching card.
+- **Auto-Select Your Latest Shoot**: Choose **Since last** (only files newer than your previous import from that card — tracked locally on your Mac without writing hidden files to your card), **Smart cluster** (automatically isolates your most recent trip or shoot with an adjustable 6–168 hour break slider, defaulting to 48 hours), **Dates**, or **All**.
+- **Skip Duplicates Automatically**: Scans your destination folder and deselects photos and clips you have already copied.
+- **Merge Multiple Cards Into One Event**: Shooting with a mirrorless camera and a drone or B-cam? Import your first card, insert the second card, and click **`Add to <recent event>`** (shown for events updated in the last 24 hours, or pick any older folder under **Existing**) to combine everything into one event folder.
 
-### Fix Camera Clocks & Travel Time Zones Before Editing
-Forgot to change your camera's time zone on a trip — or noticed your camera drifted a few minutes behind your phone? Fix it during import so your timelines stay in exact chronological order inside Lightroom, Apple Photos, or DaVinci Resolve:
-- **Automatic Time-Zone Heads-Up**: Alerts you when your camera's clock doesn't match the time zone you shot in, with a one-click fix.
-- **Drag & Drop Any Phone Photo to Sync**: Phones always keep exact local time. Just drag any phone photo of the same moment (from AirDrop, Finder, or Apple Photos) onto the clock sheet — **no accounts or setup required** — and CardDock calculates the exact offset down to the minute. *(Optional Google Photos Picker is also supported.)*
-- **Photos & Videos Supported**: Shifts photo EXIF dates cleanly in place (or via standard `.xmp` sidecars for HEIC/CR3/RAF) and can optionally update video clip capture dates too. **Your original files on the SD card are never touched.**
+### Fix Camera Clocks & Travel Time Zones
 
-### Clean, Editor-Ready Folder Layouts
-Pick the folder structure that fits your editing workflow in Settings:
-- **Standard Event** *(default)*: `YYYY-MM-DD Event / Photos` & `Videos`
-- **Organized by Year**: `YYYY / YYYY-MM-DD Event / Photos` & `Videos`
-- **Split RAW & JPG**: `YYYY-MM-DD Event / Photos/RAW`, `Photos/JPG`, & `Videos`
+- **Automatic Time-Zone Alert**: When a camera records time-zone metadata that differs from your target time zone (defaulting to your Mac's current zone), CardDock flags the mismatch with a one-click hour fix.
+- **Drop Any Phone Photo to Sync**: Click **Adjust…** under **Camera Clock** in the import sidebar, pick a reference shot, and drag in a phone photo of the same moment (from AirDrop, Finder, or Apple Photos). CardDock calculates the exact offset to the minute — completely offline, with no accounts needed.
+- **Photos & Videos Supported**: Updates photo capture dates (EXIF metadata) in place for JPEG and TIFF-based RAWs, or writes standard `.xmp` companion files for formats like HEIC, HEIF, HIF, CR3, and RAF. Toggle **"Also adjust capture dates on selected videos"** to update container dates + file dates on MP4/MOV/INSV clips (and file dates on MTS/M2TS/AVI). **Original files on your camera card are never modified.**
 
-Sidecar files (like Sony `.XML` and DJI `.SRT`) always travel automatically with their matching video clips, and you can choose whether to include or skip drone/action-cam proxy files (`.LRF`, `.LRV`).
+### Editor-Ready Folders
 
-### Safe, Verified Offloads & Backup Drive
-> [!IMPORTANT]
-> **Your footage always comes first:** CardDock checks available disk space *before* copying starts, verifies every copied file byte-for-byte (SHA-256) so nothing arrives corrupted, never overwrites existing files, and **never deletes anything from your card** unless you explicitly turn it on for that single import — and only after verification succeeds.
-
-- **Simultaneous Second Backup Drive**: Optionally attach a second external drive or NAS folder to copy and verify your shoot to two drives in a single pass.
-- **Safe Cancel & Auto-Eject**: Watch live transfer progress right on your menu-bar icon, cancel safely at any time without losing already-copied files, and get a macOS **"Show in Finder"** notification once your card is safely ejected.
-
----
-
-## How It Works
-
-```mermaid
-flowchart LR
-    A["1. Insert SD Card<br/>Opens in menu bar"] --> B["2. Review Shoot<br/>Auto-groups trip & skips dupes"]
-    B --> C["3. Optional Clock Sync<br/>Drop a phone photo to match"]
-    C --> D["4. Verified Copy<br/>Checks space + mirrors backup"]
-    D --> E["5. Ready to Edit<br/>Clean folders + auto-eject"]
-```
-
-Example output folder ready to drag straight into **Lightroom Classic**, **Capture One**, or **DaVinci Resolve**:
+Pick your preferred folder layout in **Settings** (`YYYY-MM-DD Event / Photos, Videos` by default, `YYYY / YYYY-MM-DD Event`, or split `Photos/RAW` + `Photos/JPG`):
 
 ```text
-/Volumes/Photos SSD/
+Photos SSD/
 └─ 2026-11-14 Hokkaido Trip/
    ├─ Photos/              # Or Photos/RAW + Photos/JPG in Settings
    │  ├─ DSC04821.ARW
@@ -100,11 +56,40 @@ Example output folder ready to drag straight into **Lightroom Classic**, **Captu
       └─ DJI_0108.SRT      # DJI flight subtitle paired automatically
 ```
 
----
+Companion metadata files (sidecars like Sony `XML`, DJI `SRT`, and `THM` thumbnails) copy automatically with their matching video clips. Low-resolution proxy files (`LRF`, `LRV`) are skipped by default (toggleable in Settings), while DJI `LRF` files still power instant video thumbnails in the preview grid.
+
+### Verified Offloads & Dual-Drive Backup
+
+- **Pre-Flight Space & Checksum Verification**: Checks free space (+2% safety margin) on every target drive before copying starts, and verifies every copied file with a SHA-256 checksum so corrupt transfers are caught and cleaned up automatically.
+- **Dual-Drive Backup**: Optionally pick a second external drive or network drive (NAS) in the import sidebar or Settings to copy and verify to two destinations in a single pass.
+- **Live Menu-Bar Progress & Safe Cancel**: Watch transfer progress right on your menu-bar icon, cancel safely without losing already-copied files, and receive a **"Show in Finder"** notification once your card auto-ejects.
+
+> [!IMPORTANT]
+> CardDock never overwrites existing files (conflicts are saved with a ` (1)` suffix) and **never deletes files from your camera card** unless you explicitly check **"Delete from card after import"** for that single import — and only after every copy passes checksum verification.
+
+## Installation
+
+**Requirements:** macOS 14.0 (Sonoma) or later — works on both Apple Silicon (M-series) and Intel Macs.
+
+1. Open **[GitHub Releases](https://github.com/teruhisa/carddock/releases/latest)**, scroll to **Assets**, and download `CardDock-<version>-macos.dmg`.
+2. Open the `.dmg` and drag **CardDock** into your **Applications** folder.
+3. Launch **CardDock** — it runs quietly in the **top-right menu bar** (no Dock icon), enables Launch at Login by default, and walks you through selecting your cameras and destination folder. Click the menu-bar SD card icon → gear icon anytime to change **Settings**.
+4. When macOS asks to allow access to **Removable Volumes**, click **Allow** so CardDock can read your memory cards (changeable anytime in *System Settings → Privacy & Security → Files & Folders*).
+
+> [!NOTE]
+> **First time opening CardDock?** Because CardDock is a free indie app not distributed through the Mac App Store, macOS may warn that it cannot verify the developer. Click **Done** (or **OK**), open **System Settings → Privacy & Security**, scroll to **Security**, and click **Open Anyway** next to CardDock.
 
 ## Supported Cameras & Formats
 
-When you first launch **CardDock**, onboarding lets you select the exact cameras and drones in your kit (and you can turn brands on or off anytime in **Settings**).
+Works with **SD, microSD, CFexpress, and XQD** cards in any Mac card reader:
+
+- **Cameras & Drones**: **Sony**, **DJI**, **Canon**, **Nikon**, **Fujifilm**, **GoPro**, **Insta360**, and **Other (DCIM)** *(covers Panasonic Lumix, Leica, OM System/Olympus, Ricoh, and any standard `DCIM` camera card; enabling `Other (DCIM)` accepts all camera brands)*.
+- **Photos**: `JPG`, `JPEG`, `HEIC`, `HEIF`, `HIF`, `INSP`, plus RAW (`ARW`, `CR2`, `CR3`, `NEF`, `NRW`, `RAF`, `DNG`, `ORF`, `RW2`, `GPR`).
+- **Videos**: `MP4`, `MOV`, `MTS`, `M2TS`, `INSV`, `AVI`.
+- **Companion Files & Proxies**: `XML` (including Sony `*M01.XML`), `SRT`, `THM`; optional `LRF` and `LRV` proxies.
+
+<details>
+<summary><strong>Detected Card Folder Layouts</strong></summary>
 
 | Camera / Drone | Card Folder Detected |
 | :--- | :--- |
@@ -115,71 +100,41 @@ When you first launch **CardDock**, onboarding lets you select the exact cameras
 | **Fujifilm** | `DCIM/*_FUJI` |
 | **GoPro** | `DCIM/*GOPRO` |
 | **Insta360** | `DCIM/Camera0*` |
-| **Other Cameras** | Any standard `DCIM/*` SD card |
+| **Other (DCIM)** | Any standard `DCIM/*` removable card |
 
-- **Photos**: `JPG`, `JPEG`, `HEIC`, `HEIF`, `HIF`, plus RAW (`ARW`, `CR2`, `CR3`, `NEF`, `NRW`, `RAF`, `DNG`, `ORF`, `RW2`, `INSP`, `GPR`)
-- **Videos**: `MP4`, `MOV`, `MTS`, `M2TS`, `INSV`, `AVI`
-- **Sidecars & Proxies**: `XML` (including Sony `*M01.XML`), `SRT`, `THM` copied automatically with their clips; `.LRF` / `.LRV` proxy files optional (DJI `.LRF` files still generate instant video thumbnails in the preview grid even when skipped)
+</details>
 
----
+## Build From Source & Developer Notes
 
-## Installation
+<details>
+<summary><strong>Build locally, run tests, or configure optional Google Photos Picker</strong></summary>
 
-### Requirements
-- **macOS 14.0 (Sonoma)** or later (Apple Silicon & Intel)
-
-### Option 1: Download Pre-Built App (`.dmg`)
-1. Download the latest `CardDock-<version>-macos.dmg` from **[GitHub Releases](https://github.com/teruhisa/carddock/releases/latest)** *(Universal binary for Apple Silicon & Intel)*.
-2. Open the `.dmg` and drag **CardDock** into your **Applications** folder.
-3. Launch **CardDock** — it will appear in your menu bar and guide you through choosing your cameras.
-
-> **Note for unsigned builds:** If macOS Gatekeeper warns that the app is from an unidentified developer, right-click **CardDock.app** in Applications → **Open** (or allow it in *System Settings → Privacy & Security*). Development builds are also available as artifacts on [GitHub Actions](https://github.com/teruhisa/carddock/actions/workflows/ci.yml).
-
-### Option 2: Install via Homebrew Cask
-Once published to your tap:
-
-```bash
-brew install --cask teruhisa/tap/carddock
-```
-
-### Option 3: Build From Source (Developers)
+CardDock is a zero-dependency Swift package (Swift 6 toolchain, Swift 5 language mode) split into `CardImportCore` (domain logic + 115 unit tests) and `CardImport` (macOS SwiftUI + AppKit shell producing `CardDock.app`).
 
 ```bash
 git clone https://github.com/teruhisa/carddock.git
 cd carddock
 
-# Build CardDock.app (or run ./scripts/make-dmg.sh to package a .dmg)
+# Run the unit test suite
+swift test
+
+# Build CardDock.app (set UNIVERSAL=1 for arm64 + x86_64; or run ./scripts/make-dmg.sh)
 ./scripts/make-app.sh
 
-cp -R .build/CardDock.app /Applications/
+# Replace any prior copy in /Applications and launch
+rm -rf /Applications/CardDock.app && cp -R .build/CardDock.app /Applications/
 open /Applications/CardDock.app
 ```
 
-> **First-launch permission:** When macOS asks to allow access to **Removable Volumes**, click **Allow** so CardDock can read your SD cards (configurable anytime in *System Settings → Privacy & Security → Files & Folders*).
+- **CI & Releases**: `.github/workflows/ci.yml` runs tests and builds a universal `.dmg` artifact on pushes and PRs to `main`. `.github/workflows/release.yml` builds a universal `.dmg`, optionally signs and notarizes when Apple Developer secrets are configured, attaches a `carddock.rb` Homebrew Cask asset, and publishes a GitHub Release on `v*` tags or manual `workflow_dispatch`.
+- **Optional Google Photos Picker (Source Builds Only)**: Drag-and-drop phone photo sync works offline in pre-built `.dmg` releases with zero setup. To also enable Google Photos Picker in a custom build:
+  1. Enable the **Google Photos Picker API** in Google Cloud Console and create an **iOS** OAuth 2.0 Client ID (secretless PKCE).
+  2. Set `GooglePhotosClientID` in `App/Info.plist`, and update both `GooglePhotosRedirectURI` and `CFBundleURLSchemes` to your reversed client ID (`com.googleusercontent.apps.<CLIENT_ID_PREFIX>:/oauth2redirect`).
+  3. Rebuild with `./scripts/make-app.sh`.
 
-<details>
-<summary><strong>Optional: Connect Google Photos Picker (Alternative to Drag-and-Drop Phone Sync)</strong></summary>
-
-Drag-and-drop phone photo clock sync works **100% offline with zero setup**. If you also want to browse your Google Photos library directly for a time anchor:
-
-1. Create a Google Cloud project and enable the **Google Photos Picker API**.
-2. Create an **OAuth 2.0 Client ID** (Desktop/iOS app) with custom redirect URI `dev.carddock.CardDock:/oauth2redirect`.
-3. Paste your Client ID into `GooglePhotosClientID` in `App/Info.plist` before building.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for architecture details and contribution guidelines.
 
 </details>
-
-<details>
-<summary><strong>Developer Notes: Zero-Dependency Swift Architecture & CI</strong></summary>
-
-- Pure Swift 6 / SwiftUI + AppKit with **zero external packages** (`CardImportCore` testable library + `CardImport` macOS shell producing `CardDock.app`).
-- Run the full automated unit & regression suite locally: `swift test`
-- Build a release `.app` bundle: `./scripts/make-app.sh`
-- Package a drag-to-Applications `.dmg` + SHA-256 checksum: `./scripts/make-dmg.sh`
-- GitHub Actions workflows in `.github/workflows/ci.yml` (tests + DMG build on every push/PR) and `.github/workflows/release.yml` (signed/notarized `.dmg` + Homebrew Cask release automation on `v*` tags).
-
-</details>
-
----
 
 ## Contributing & License
 
