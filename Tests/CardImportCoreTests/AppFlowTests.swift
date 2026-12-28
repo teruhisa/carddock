@@ -32,11 +32,19 @@ struct AppFlowTests {
         #expect(plist.keys.contains("GooglePhotosClientID"))
     }
 
+    private func configuredPrefs(brands: Set<CameraBrand> = [.sony, .dji], autoOpen: Bool = true) -> Preferences {
+        var p = Preferences()
+        p.enabledBrands = brands
+        p.hasCompletedOnboarding = true
+        p.autoOpenPanel = autoOpen
+        return p
+    }
+
     @Test("T2 [R3 R4] accepted mount sets badge, current card and opens the panel")
     func acceptedMount() throws {
         let v = try sonyVolume()
         let spy = SpyPresenter()
-        let c = MountCoordinator(preferences: { Preferences() }, scanner: CardScanner(), presenter: spy)
+        let c = MountCoordinator(preferences: { configuredPrefs() }, scanner: CardScanner(), presenter: spy)
         c.volumeDidMount(url: v, uuid: "U1", name: "Untitled", isRemovable: true)
         let expected = MountedCard(volumeURL: v, volumeUUID: "U1", name: "Untitled", brand: .sony)
         #expect(c.currentCard == expected)
@@ -50,7 +58,7 @@ struct AppFlowTests {
     func autoOpenOff() throws {
         let v = try sonyVolume()
         let spy = SpyPresenter()
-        var p = Preferences(); p.autoOpenPanel = false
+        let p = configuredPrefs(autoOpen: false)
         let c = MountCoordinator(preferences: { p }, scanner: CardScanner(), presenter: spy)
         c.volumeDidMount(url: v, uuid: "U1", name: "Untitled", isRemovable: true)
         #expect(spy.badges == [true])
@@ -60,7 +68,7 @@ struct AppFlowTests {
     @Test("T4 [R3 R6] non-removable, non-camera and disabled-brand volumes are ignored")
     func ignoredMounts() throws {
         let spy = SpyPresenter()
-        let c = MountCoordinator(preferences: { Preferences() }, scanner: CardScanner(), presenter: spy)
+        let c = MountCoordinator(preferences: { configuredPrefs() }, scanner: CardScanner(), presenter: spy)
 
         c.volumeDidMount(url: try sonyVolume(), uuid: "A", name: "SSD", isRemovable: false)
 
@@ -74,7 +82,12 @@ struct AppFlowTests {
         #expect(spy.badges.isEmpty)
         #expect(spy.presented.isEmpty)
 
-        var p = Preferences(); p.enabledBrands = [.sony, .dji, .generic]
+        // Fresh unconfigured defaults (pre-onboarding) have no hardcoded brands enabled.
+        let unconfigured = MountCoordinator(preferences: { Preferences() }, scanner: CardScanner(), presenter: spy)
+        unconfigured.volumeDidMount(url: try sonyVolume(), uuid: "D", name: "SONY", isRemovable: true)
+        #expect(unconfigured.currentCard == nil)
+
+        let p = configuredPrefs(brands: [.sony, .dji, .generic])
         let c2 = MountCoordinator(preferences: { p }, scanner: CardScanner(), presenter: spy)
         c2.volumeDidMount(url: gopro, uuid: "C", name: "GOPRO", isRemovable: true)
         #expect(c2.currentCard?.brand == .gopro)
@@ -84,7 +97,7 @@ struct AppFlowTests {
     func unmount() throws {
         let v = try sonyVolume()
         let spy = SpyPresenter()
-        let c = MountCoordinator(preferences: { Preferences() }, scanner: CardScanner(), presenter: spy)
+        let c = MountCoordinator(preferences: { configuredPrefs() }, scanner: CardScanner(), presenter: spy)
         c.volumeDidMount(url: v, uuid: "U1", name: "Untitled", isRemovable: true)
         c.volumeDidUnmount(url: URL(fileURLWithPath: "/Volumes/Other"))
         #expect(c.currentCard != nil)

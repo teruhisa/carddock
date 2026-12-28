@@ -2,7 +2,8 @@ import Foundation
 import Observation
 
 public enum ImportBlock: Equatable, Sendable {
-    case nothingSelected, noDestination, missingEventName, insufficientSpace(shortBy: Int64)
+    case nothingSelected, noDestination, missingEventName, insufficientSpace(shortBy: Int64),
+         insufficientBackupSpace(shortBy: Int64)
 }
 
 public struct TimeAnchor: Equatable, Sendable {
@@ -49,9 +50,13 @@ public struct TimeAnchor: Equatable, Sendable {
             target = .newEvent
         }
     }
+    public var secondaryDestination: URL?
+    public var folderLayout: FolderLayoutPreset
     public var targetTimeZone: TimeZone
     public private(set) var photoOffset: TimeInterval = 0
+    public var shiftVideoTimestamps: Bool
     public private(set) var anchor: TimeAnchor?
+    public private(set) var anchorLocalPhotoURL: URL?
     public var deleteAfterImport: Bool = false
     public var ejectWhenDone: Bool
 
@@ -79,7 +84,10 @@ public struct TimeAnchor: Equatable, Sendable {
         self.dateRange = nil
         self.eventName = CardLedger.prefillEventName(record, now: now)
         self.destination = preferences.destinationPath.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        self.secondaryDestination = preferences.secondaryDestinationPath.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        self.folderLayout = preferences.folderLayout
         self.targetTimeZone = macTimeZone
+        self.shiftVideoTimestamps = preferences.shiftVideoTimestamps
         self.ejectWhenDone = preferences.ejectWhenDone
         if mode == .dateRange { dateRange = defaultDateRange() }
         reapply()
@@ -154,9 +162,10 @@ public struct TimeAnchor: Equatable, Sendable {
                                                  targetTimeZone: targetTimeZone, at: photo.captureDate)
     }
 
-    public func setAnchor(cameraItemID: String, phoneDate: Date) {
+    public func setAnchor(cameraItemID: String, phoneDate: Date, localPhotoURL: URL? = nil) {
         guard let item = items.first(where: { $0.id == cameraItemID }) else { return }
         anchor = TimeAnchor(cameraItemID: cameraItemID, cameraDate: item.captureDate, phoneDate: phoneDate)
+        anchorLocalPhotoURL = localPhotoURL
         photoOffset = TimeOffsetAdvisor.offset(phoneDate: phoneDate, cameraDate: item.captureDate,
                                                targetTimeZone: targetTimeZone, cameraReadTimeZone: cameraReadTimeZone)
     }
@@ -164,18 +173,34 @@ public struct TimeAnchor: Equatable, Sendable {
     public func setManualOffset(_ offset: TimeInterval) {
         photoOffset = offset
         anchor = nil
+        anchorLocalPhotoURL = nil
     }
 
     // MARK: Destination and validation
 
     public var destinationAvailableBytes: Int64? { destination.flatMap(availableBytes) }
 
+    public var secondaryDestinationAvailableBytes: Int64? {
+        guard let sec = activeSecondaryDestination else { return nil }
+        return availableBytes(sec)
+    }
+
+    public var activeSecondaryDestination: URL? {
+        guard let sec = secondaryDestination else { return nil }
+        if let dest = destination, sec.standardizedFileURL.path == dest.standardizedFileURL.path { return nil }
+        return sec
+    }
+
     public var folderPreview: String {
         if let existing = existingFolderName { return existing }
         let name = ImportPlanner.sanitize(eventName)
-        let date = ImportPlanner.earliestDate(importItems, photoOffset: photoOffset)
+        let date = ImportPlanner.earliestDate(importItems, photoOffset: photoOffset, shiftVideos: shiftVideoTimestamps)
             .map { ImportPlanner.dayString($0, calendar: calendar) } ?? "YYYY-MM-DD"
-        return date + " " + (name.isEmpty ? "Event name" : name)
+        let base = date + " " + (name.isEmpty ? "Event name" : name)
+        if folderLayout == .yearGrouped {
+            return String(date.prefix(4)) + "/" + base
+        }
+        return base
     }
 
     public var block: ImportBlock? {
@@ -183,9 +208,15 @@ public struct TimeAnchor: Equatable, Sendable {
         if list.isEmpty { return .nothingSelected }
         guard let destination else { return .noDestination }
         if existingFolderName == nil, ImportPlanner.sanitize(eventName).isEmpty { return .missingEventName }
+        let required = ImportPlanner.requiredBytes(list)
         if let free = availableBytes(destination),
-           case let .insufficient(short) = SpaceChecker.check(required: ImportPlanner.requiredBytes(list), available: free) {
+           case let .insufficient(short) = SpaceChecker.check(required: required, available: free) {
             return .insufficientSpace(shortBy: short)
+        }
+        if let sec = activeSecondaryDestination,
+           let free = availableBytes(sec),
+           case let .insufficient(short) = SpaceChecker.check(required: required, available: free) {
+            return .insufficientBackupSpace(shortBy: short)
         }
         return nil
     }
@@ -198,14 +229,18 @@ public struct TimeAnchor: Equatable, Sendable {
         case .noDestination?: throw ImportError.noDestination
         case .missingEventName?: throw ImportError.emptyEventName
         case let .insufficientSpace(short)?: throw ImportError.insufficientSpace(shortBy: short)
+        case let .insufficientBackupSpace(short)?: throw ImportError.insufficientBackupSpace(shortBy: short)
         case nil: break
         }
         let list = importItems
         let utc: Int? = (photoOffset != 0) ? list.first.map { targetTimeZone.secondsFromGMT(for: $0.captureDate) } : nil
         let existing = existingFolderName
-        return ImportRequest(items: list, destinationRoot: destination!, eventName: existing ?? eventName,
-                             photoOffset: photoOffset, newUTCOffsetSeconds: utc,
-                             deleteAfterImport: deleteAfterImport, calendar: calendar,
-                             existingFolderName: existing)
+        return ImportRequest(items: list, destinationRoot: destination!,
+                             secondaryDestinationRoot: activeSecondaryDestination,
+                             eventName: existing ?? eventName,
+                             photoOffset: photoOffset, shiftVideoTimestamps: shiftVideoTimestamps,
+                             newUTCOffsetSeconds: utc,
+                             deleteAfterImport: deleteAfterImport, folderLayout: folderLayout,
+                             calendar: calendar, existingFolderName: existing)
     }
 }

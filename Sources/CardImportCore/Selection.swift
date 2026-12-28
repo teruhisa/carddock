@@ -93,16 +93,28 @@ public enum DuplicateFinder {
         let fm = FileManager.default
         var keys: Set<FileKey> = []
         let keySet: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .fileSizeKey]
-        guard let events = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: keySet,
-                                                       options: [.skipsHiddenFiles]) else { return [] }
-        for event in events where (try? event.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
-            for sub in [ImportPlanner.subfolder(for: .photo), ImportPlanner.subfolder(for: .video)] {
+        guard let topEntries = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: keySet,
+                                                           options: [.skipsHiddenFiles]) else { return [] }
+
+        func scanEvent(_ event: URL) {
+            for sub in ["Photos", "Photos/RAW", "Photos/JPG", "Videos"] {
                 let dir = event.appendingPathComponent(sub, isDirectory: true)
                 guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: keySet,
                                                               options: [.skipsHiddenFiles]) else { continue }
                 for f in files {
                     guard let v = try? f.resourceValues(forKeys: Set(keySet)), v.isRegularFile == true else { continue }
                     keys.insert(FileKey(name: f.lastPathComponent, size: Int64(v.fileSize ?? 0)))
+                }
+            }
+        }
+
+        for entry in topEntries where (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+            scanEvent(entry)
+            if EventFolders.isYearFolder(entry.lastPathComponent),
+               let nested = try? fm.contentsOfDirectory(at: entry, includingPropertiesForKeys: keySet,
+                                                        options: [.skipsHiddenFiles]) {
+                for event in nested where (try? event.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                    scanEvent(event)
                 }
             }
         }

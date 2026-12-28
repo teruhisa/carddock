@@ -13,23 +13,31 @@ public struct FileManagerCopier: FileCopying {
 public struct ImportRequest: Sendable {
     public var items: [MediaItem]
     public var destinationRoot: URL
+    public var secondaryDestinationRoot: URL?
     public var eventName: String
     public var photoOffset: TimeInterval
+    public var shiftVideoTimestamps: Bool
     public var newUTCOffsetSeconds: Int?
     public var deleteAfterImport: Bool
+    public var folderLayout: FolderLayoutPreset
     public var calendar: Calendar
     /// Rev 3: import into this existing event folder under `destinationRoot` (R49).
     public var existingFolderName: String?
 
-    public init(items: [MediaItem], destinationRoot: URL, eventName: String, photoOffset: TimeInterval = 0,
-                newUTCOffsetSeconds: Int? = nil, deleteAfterImport: Bool = false, calendar: Calendar = .current,
+    public init(items: [MediaItem], destinationRoot: URL, secondaryDestinationRoot: URL? = nil,
+                eventName: String, photoOffset: TimeInterval = 0, shiftVideoTimestamps: Bool = false,
+                newUTCOffsetSeconds: Int? = nil, deleteAfterImport: Bool = false,
+                folderLayout: FolderLayoutPreset = .flatEvent, calendar: Calendar = .current,
                 existingFolderName: String? = nil) {
         self.items = items
         self.destinationRoot = destinationRoot
+        self.secondaryDestinationRoot = secondaryDestinationRoot
         self.eventName = eventName
         self.photoOffset = photoOffset
+        self.shiftVideoTimestamps = shiftVideoTimestamps
         self.newUTCOffsetSeconds = newUTCOffsetSeconds
         self.deleteAfterImport = deleteAfterImport
+        self.folderLayout = folderLayout
         self.calendar = calendar
         self.existingFolderName = existingFolderName
     }
@@ -51,6 +59,7 @@ public struct CopyProgress: Equatable, Sendable {
 
 public struct ImportResult: Equatable, Sendable {
     public let eventFolder: URL
+    public let secondaryEventFolder: URL?
     public let importedItemIDs: [String]
     public let copied: [URL]
     public let failed: [URL]
@@ -60,9 +69,11 @@ public struct ImportResult: Equatable, Sendable {
     public let photoCount: Int
     public let videoCount: Int
 
-    public init(eventFolder: URL, importedItemIDs: [String], copied: [URL], failed: [URL], timeShiftFailures: [URL],
-                deletedFromCard: [URL], cancelled: Bool, photoCount: Int, videoCount: Int) {
+    public init(eventFolder: URL, secondaryEventFolder: URL? = nil, importedItemIDs: [String], copied: [URL],
+                failed: [URL], timeShiftFailures: [URL], deletedFromCard: [URL], cancelled: Bool,
+                photoCount: Int, videoCount: Int) {
         self.eventFolder = eventFolder
+        self.secondaryEventFolder = secondaryEventFolder
         self.importedItemIDs = importedItemIDs
         self.copied = copied
         self.failed = failed
@@ -94,16 +105,12 @@ public final class ImportEngine: @unchecked Sendable {
         let fm = FileManager.default
         let items = request.items
 
-        // 1. Validate and check space before touching the destination.
+        // 1. Validate and check space on all destinations before touching disk.
         let folder: String
         if let existing = request.existingFolderName {
             // R49: existing folder, used exactly; no date prefix, eventName ignored.
             guard !items.isEmpty else { throw ImportError.nothingSelected }
-            guard !existing.isEmpty,
-                  existing != ".",
-                  existing != "..",
-                  !existing.contains("/"),
-                  !existing.contains("\\") else {
+            guard EventFolders.isSafeExistingRelativePath(existing) else {
                 throw ImportError.existingFolderMissing
             }
             var isDir: ObjCBool = false
@@ -113,23 +120,42 @@ public final class ImportEngine: @unchecked Sendable {
             }
             folder = existing
         } else {
-            folder = try ImportPlanner.folderName(eventName: request.eventName, items: items,
-                                                  photoOffset: request.photoOffset, calendar: request.calendar)
+            folder = try ImportPlanner.relativeEventPath(eventName: request.eventName, items: items,
+                                                         photoOffset: request.photoOffset,
+                                                         shiftVideos: request.shiftVideoTimestamps,
+                                                         layout: request.folderLayout,
+                                                         calendar: request.calendar)
         }
         let total = ImportPlanner.requiredBytes(items)
         if case let .insufficient(short) = SpaceChecker.check(required: total, available: try availableBytes(request.destinationRoot)) {
             throw ImportError.insufficientSpace(shortBy: short)
         }
 
-        // 2. Folders.
-        let eventFolder = request.destinationRoot.appendingPathComponent(folder, isDirectory: true)
-        try fm.createDirectory(at: eventFolder, withIntermediateDirectories: true)
-        for kind in Set(items.map(\.kind)) {
-            try fm.createDirectory(at: eventFolder.appendingPathComponent(ImportPlanner.subfolder(for: kind), isDirectory: true),
-                                   withIntermediateDirectories: true)
+        let activeSecondary: URL? = {
+            guard let sec = request.secondaryDestinationRoot,
+                  sec.standardizedFileURL.path != request.destinationRoot.standardizedFileURL.path else { return nil }
+            return sec
+        }()
+        if let sec = activeSecondary {
+            if case let .insufficient(short) = SpaceChecker.check(required: total, available: try availableBytes(sec)) {
+                throw ImportError.insufficientBackupSpace(shortBy: short)
+            }
         }
 
-        // 3. Copy and verify, item by item.
+        // 2. Folders (primary + optional backup).
+        let eventFolder = request.destinationRoot.appendingPathComponent(folder, isDirectory: true)
+        let secondaryEventFolder = activeSecondary?.appendingPathComponent(folder, isDirectory: true)
+        let targetEventFolders = [eventFolder] + (secondaryEventFolder.map { [$0] } ?? [])
+        let neededSubfolders = Set(items.map { ImportPlanner.subfolder(for: $0, layout: request.folderLayout) })
+        for rootFolder in targetEventFolders {
+            try fm.createDirectory(at: rootFolder, withIntermediateDirectories: true)
+            for sub in neededSubfolders {
+                try fm.createDirectory(at: rootFolder.appendingPathComponent(sub, isDirectory: true),
+                                       withIntermediateDirectories: true)
+            }
+        }
+
+        // 3. Copy and verify, item by item (across primary + optional secondary backup).
         var imported: [MediaItem] = []
         var copied: [URL] = []
         var failed: [URL] = []
@@ -140,32 +166,47 @@ public final class ImportEngine: @unchecked Sendable {
 
         for item in items {
             if isCancelled || Task.isCancelled { cancelled = true; break }
-            let dir = eventFolder.appendingPathComponent(ImportPlanner.subfolder(for: item.kind), isDirectory: true)
+            let sub = ImportPlanner.subfolder(for: item, layout: request.folderLayout)
             var made: [URL] = []
+            var mainDests: [URL] = []
             var ok = true
-            var mainDest: URL?
-            for (index, source) in ([item.url] + item.sidecars.map(\.url)).enumerated() {
-                let dest = ImportPlanner.uniqueDestination(for: dir.appendingPathComponent(source.lastPathComponent))
-                do {
-                    try copier.copyItem(at: source, to: dest)
-                    made.append(dest)
-                    guard try Self.verify(source: source, copy: dest) else { ok = false; break }
-                    if index == 0 { mainDest = dest }
-                } catch {
-                    if fm.fileExists(atPath: dest.path), !made.contains(dest) { made.append(dest) }
-                    ok = false
-                    break
+
+            destinationLoop: for rootFolder in targetEventFolders {
+                let dir = rootFolder.appendingPathComponent(sub, isDirectory: true)
+                for (index, source) in ([item.url] + item.sidecars.map(\.url)).enumerated() {
+                    let dest = ImportPlanner.uniqueDestination(for: dir.appendingPathComponent(source.lastPathComponent))
+                    do {
+                        try copier.copyItem(at: source, to: dest)
+                        made.append(dest)
+                        guard try Self.verify(source: source, copy: dest) else { ok = false; break destinationLoop }
+                        if index == 0 { mainDests.append(dest) }
+                    } catch {
+                        if fm.fileExists(atPath: dest.path), !made.contains(dest) { made.append(dest) }
+                        ok = false
+                        break destinationLoop
+                    }
                 }
             }
+
             if ok {
                 imported.append(item)
                 copied.append(contentsOf: made)
-                if item.kind == .photo, request.photoOffset != 0, let mainDest {
-                    do {
-                        _ = try TimestampWriter.shift(fileAt: mainDest, by: request.photoOffset,
-                                                      newUTCOffsetSeconds: request.newUTCOffsetSeconds)
-                    } catch {
-                        shiftFailures.append(mainDest)
+                if request.photoOffset != 0 {
+                    for mainDest in mainDests {
+                        if item.kind == .photo {
+                            do {
+                                _ = try TimestampWriter.shift(fileAt: mainDest, by: request.photoOffset,
+                                                              newUTCOffsetSeconds: request.newUTCOffsetSeconds)
+                            } catch {
+                                shiftFailures.append(mainDest)
+                            }
+                        } else if item.kind == .video && request.shiftVideoTimestamps {
+                            do {
+                                _ = try VideoTimestampWriter.shift(fileAt: mainDest, by: request.photoOffset)
+                            } catch {
+                                shiftFailures.append(mainDest)
+                            }
+                        }
                     }
                 }
             } else {
@@ -178,7 +219,7 @@ public final class ImportEngine: @unchecked Sendable {
             progress(CopyProgress(filesDone: filesDone, filesTotal: items.count, bytesDone: bytesDone, bytesTotal: total))
         }
 
-        // 4. Opt-in deletes, only after every copy finished and never on cancel.
+        // 4. Opt-in deletes, only after every copy finished and verified on all destinations, never on cancel.
         var deleted: [URL] = []
         if request.deleteAfterImport && !cancelled {
             for item in imported {
@@ -188,7 +229,8 @@ public final class ImportEngine: @unchecked Sendable {
             }
         }
 
-        return ImportResult(eventFolder: eventFolder, importedItemIDs: imported.map(\.id), copied: copied,
+        return ImportResult(eventFolder: eventFolder, secondaryEventFolder: secondaryEventFolder,
+                            importedItemIDs: imported.map(\.id), copied: copied,
                             failed: failed, timeShiftFailures: shiftFailures, deletedFromCard: deleted,
                             cancelled: cancelled,
                             photoCount: imported.filter { $0.kind == .photo }.count,

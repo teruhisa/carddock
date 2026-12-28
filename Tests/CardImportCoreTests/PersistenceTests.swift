@@ -3,11 +3,15 @@ import Foundation
 @testable import CardImportCore
 
 struct PersistenceTests {
-    @Test("T10 [R2 R6 R7 R39 R43] preference defaults")
+    @Test("T10 [R2 R6 R7 R39 R43] preference defaults have no hardcoded camera brands")
     func defaults() {
         let p = Preferences()
         #expect(p.destinationPath == nil)
-        #expect(p.enabledBrands == [.sony, .dji])
+        #expect(p.secondaryDestinationPath == nil)
+        #expect(p.enabledBrands.isEmpty)
+        #expect(p.hasCompletedOnboarding == false)
+        #expect(p.folderLayout == .flatEvent)
+        #expect(p.shiftVideoTimestamps == false)
         #expect(p.clusterGapHours == 48)
         #expect(p.autoOpenPanel == true)
         #expect(p.launchAtLogin == true)
@@ -24,6 +28,10 @@ struct PersistenceTests {
 
         var p = Preferences()
         p.enabledBrands = [.sony, .gopro, .generic]
+        p.hasCompletedOnboarding = true
+        p.secondaryDestinationPath = "/Volumes/BackupSSD"
+        p.folderLayout = .splitRawJpg
+        p.shiftVideoTimestamps = true
         p.clusterGapHours = 24
         p.autoOpenPanel = false
         p.launchAtLogin = false

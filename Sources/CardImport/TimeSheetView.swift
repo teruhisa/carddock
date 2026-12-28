@@ -1,31 +1,47 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import CardImportCore
 
-/// "Adjust photo time": reference photo, stepper, time-zone guess, target zone and the Google Photos anchor.
+/// "Adjust camera clock": reference media, stepper, time-zone guess, target zone,
+/// zero-setup local phone photo drag-and-drop anchor, optional Google Photos anchor, and video shift toggle.
 struct TimeSheetView: View {
     @Bindable var app: AppController
     @Bindable var model: ImportSessionModel
     @State private var refIndex = 0
-    @State private var snapshot: (offset: TimeInterval, anchor: TimeAnchor?, zone: TimeZone)?
+    @State private var snapshot: (offset: TimeInterval, anchor: TimeAnchor?, localURL: URL?, zone: TimeZone, shiftVideos: Bool)?
     @State private var refImage: NSImage?
+    @State private var phoneImage: NSImage?
+    @State private var dropTargeted = false
+    @State private var localAnchorError: String?
 
     private var photos: [MediaItem] { model.importItems.filter { $0.kind == .photo } }
+    private var videos: [MediaItem] { model.importItems.filter { $0.kind == .video } }
+    private var references: [MediaItem] { !photos.isEmpty ? photos : videos }
 
     var body: some View {
-        let list = photos
+        let list = references
         let safeIndex = list.indices.contains(refIndex) ? refIndex : 0
         VStack(alignment: .leading, spacing: 12) {
-            Text("Adjust photo time").font(.system(size: 14, weight: .semibold))
+            Text("Adjust camera clock").font(.system(size: 14, weight: .semibold))
             if list.indices.contains(safeIndex) {
                 let ref = list[safeIndex]
                 reference(ref, index: safeIndex, count: list.count)
                 stepperRow
                 zoneRow(at: ref.captureDate)
-                if app.googleConfig != nil { anchorBox(ref) }
-                Text("Applies to \(list.count == 1 ? "the 1 selected photo" : "all \(list.count) selected photos"). It is written to the copies only, and files on the card are never changed.")
+                if !videos.isEmpty {
+                    Toggle("Also adjust capture dates on \(Fmt.plural(videos.count, "selected video"))",
+                           isOn: Binding(get: { model.shiftVideoTimestamps }, set: { v in
+                               model.shiftVideoTimestamps = v
+                               app.updatePreferences { $0.shiftVideoTimestamps = v }
+                           }))
+                    .toggleStyle(.checkbox)
+                    .font(.caption)
+                }
+                anchorBox(ref)
+                Text(scopeCaption)
                     .font(.caption).foregroundStyle(.secondary)
             } else {
-                Text("No photos are selected.").foregroundStyle(.secondary)
+                Text("No files are selected.").foregroundStyle(.secondary)
             }
             HStack {
                 Spacer()
@@ -36,9 +52,17 @@ struct TimeSheetView: View {
             }
         }
         .onAppear {
-            snapshot = (model.photoOffset, model.anchor, model.targetTimeZone)
-            if let a = model.anchor, let i = photos.firstIndex(where: { $0.id == a.cameraItemID }) { refIndex = i }
+            snapshot = (model.photoOffset, model.anchor, model.anchorLocalPhotoURL, model.targetTimeZone, model.shiftVideoTimestamps)
+            if let a = model.anchor, let i = references.firstIndex(where: { $0.id == a.cameraItemID }) { refIndex = i }
         }
+    }
+
+    private var scopeCaption: String {
+        var targets: [String] = []
+        if !photos.isEmpty { targets.append(Fmt.plural(photos.count, "selected photo")) }
+        if !videos.isEmpty && model.shiftVideoTimestamps { targets.append(Fmt.plural(videos.count, "selected video")) }
+        let targetText = targets.isEmpty ? "selected copies" : targets.joined(separator: " and ")
+        return "Applies to \(targetText). Written to copied files only — originals on your card are never changed."
     }
 
     private func close() {
@@ -49,7 +73,8 @@ struct TimeSheetView: View {
     private func restore() {
         guard let s = snapshot else { return }
         model.targetTimeZone = s.zone
-        if let a = s.anchor { model.setAnchor(cameraItemID: a.cameraItemID, phoneDate: a.phoneDate) }
+        model.shiftVideoTimestamps = s.shiftVideos
+        if let a = s.anchor { model.setAnchor(cameraItemID: a.cameraItemID, phoneDate: a.phoneDate, localPhotoURL: s.localURL) }
         else { model.setManualOffset(s.offset) }
     }
 
@@ -62,7 +87,8 @@ struct TimeSheetView: View {
                 if let refImage {
                     Image(nsImage: refImage).resizable().scaledToFill()
                 } else {
-                    Image(systemName: "photo").font(.largeTitle).foregroundStyle(.secondary)
+                    Image(systemName: ref.kind == .video ? "film" : "photo")
+                        .font(.largeTitle).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 label("REFERENCE")
@@ -71,7 +97,12 @@ struct TimeSheetView: View {
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .task(id: ref.id) {
                 refImage = nil
-                let loaded = await Thumbnails.shared.load(ref.url, maxPixel: 480)
+                let loaded: NSImage?
+                if ref.kind == .photo {
+                    loaded = await Thumbnails.shared.load(ref.url, maxPixel: 480)
+                } else {
+                    loaded = await Thumbnails.shared.loadVideo(ref, maxPixel: 480)
+                }
                 guard !Task.isCancelled else { return }
                 refImage = loaded
             }
@@ -93,12 +124,12 @@ struct TimeSheetView: View {
                 HStack(spacing: 6) {
                     Button("‹") { refIndex = (index - 1 + count) % max(count, 1) }
                         .disabled(count <= 1)
-                    Text("Photo \(index + 1) of \(count)").font(.caption).foregroundStyle(.secondary)
+                    Text("Shot \(index + 1) of \(count)").font(.caption).foregroundStyle(.secondary)
                     Button("›") { refIndex = (index + 1) % max(count, 1) }
                         .disabled(count <= 1)
                 }
                 .controlSize(.small)
-                Text("Choose a recognizable shot, such as a sign, a landmark or a clock, to compare against.")
+                Text("Choose a recognizable shot, such as a sign, landmark, or clock, to compare against.")
                     .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -142,11 +173,13 @@ struct TimeSheetView: View {
 
     private func zoneRow(at date: Date) -> some View {
         HStack(spacing: 8) {
-            Text("Photos were taken in:").font(.caption)
+            Text("Shots were taken in:").font(.caption)
             Picker("", selection: Binding(get: { model.targetTimeZone.identifier }, set: { id in
                 guard let tz = TimeZone(identifier: id) else { return }
                 model.targetTimeZone = tz
-                if let a = model.anchor { model.setAnchor(cameraItemID: a.cameraItemID, phoneDate: a.phoneDate) }
+                if let a = model.anchor {
+                    model.setAnchor(cameraItemID: a.cameraItemID, phoneDate: a.phoneDate, localPhotoURL: model.anchorLocalPhotoURL)
+                }
             })) {
                 ForEach(Self.zoneOptions(at: date)) { option in
                     Text(option.label).tag(option.id)
@@ -179,76 +212,128 @@ struct TimeSheetView: View {
         return options
     }
 
-    // MARK: Google Photos anchor
+    // MARK: Phone photo anchor (Local drop/picker + optional Google Photos)
 
     @ViewBuilder private func anchorBox(_ ref: MediaItem) -> some View {
         if let a = model.anchor {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    gIcon
-                    Text("Anchored to a phone photo").font(.system(size: 12.5, weight: .semibold))
+                    Image(systemName: "iphone.gen3").foregroundStyle(.green)
+                    Text("Anchored to phone photo").font(.system(size: 12.5, weight: .semibold))
                     Spacer()
-                    Button("Change") { pick(ref) }.disabled(app.googleBusy)
+                    Button("Choose Photo…") { pickLocalPhoto(for: ref) }
+                    if app.googleConfig != nil {
+                        Button("Google Photos") { pickGoogle(ref) }.disabled(app.googleBusy)
+                    }
                     Button("Remove") { model.setManualOffset(model.photoOffset) }
                 }
                 .controlSize(.small)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Camera \(Fmt.dateTime(a.cameraDate, model.cameraReadTimeZone))").font(.caption).foregroundStyle(.secondary)
-                    Text("Phone  \(Fmt.dateTime(a.phoneDate, model.targetTimeZone))").font(.caption).foregroundStyle(.secondary)
-                    Text("= \(TimeOffsetAdvisor.format(model.photoOffset))").font(.system(size: 15, weight: .semibold)).foregroundStyle(.green)
+
+                HStack(spacing: 10) {
+                    if let url = model.anchorLocalPhotoURL {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.2))
+                            if let phoneImage {
+                                Image(nsImage: phoneImage).resizable().scaledToFill()
+                            } else {
+                                Image(systemName: "photo").foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(width: 72, height: 54)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .task(id: url) {
+                            phoneImage = await Thumbnails.shared.load(url, maxPixel: 240)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Camera \(Fmt.dateTime(a.cameraDate, model.cameraReadTimeZone))").font(.caption).foregroundStyle(.secondary)
+                        Text("Phone  \(Fmt.dateTime(a.phoneDate, model.targetTimeZone))").font(.caption).foregroundStyle(.secondary)
+                        Text("= \(TimeOffsetAdvisor.format(model.photoOffset))").font(.system(size: 15, weight: .semibold)).foregroundStyle(.green)
+                    }
+                    .monospacedDigit()
                 }
-                .monospacedDigit()
                 status
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.green.opacity(0.12)))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.green))
+            .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
+                handleDrop(providers, for: ref)
+            }
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    gIcon
-                    Text("Match with a phone photo").font(.system(size: 12.5, weight: .semibold))
-                    if !app.googleConnected { Text("optional").font(.caption).foregroundStyle(.secondary) }
+                    Image(systemName: "iphone.gen3").foregroundStyle(Color.accentColor)
+                    Text("Sync automatically with a phone photo").font(.system(size: 12.5, weight: .semibold))
+                    Text("no account needed").font(.caption).foregroundStyle(.secondary)
                 }
-                Text(app.googleConnected
-                     ? "Pick a phone photo of the same moment as the reference shot above. Phones set their clocks automatically, so this gives an exact offset."
-                     : "Phones set their clocks automatically. Link Google Photos, pick a phone shot of the same moment, and the offset is calculated for you.")
+                Text("Drag and drop any phone photo of the same moment here (from AirDrop, Finder, or Apple Photos) to calculate the exact clock difference.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Text("Look for a photo around \(Fmt.dateTime(ref.captureDate.addingTimeInterval(model.photoOffset), model.cameraReadTimeZone)) (phone time). Google Photos opens in your browser.")
-                    .font(.caption).fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    if let email = app.preferences.googleAccountEmail, app.googleConnected {
-                        Text("Connected as \(email)").font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    Button("Choose Phone Photo…") { pickLocalPhoto(for: ref) }
+                        .buttonStyle(.borderedProminent).controlSize(.small)
+                    if app.googleConfig != nil {
+                        if app.googleBusy {
+                            ProgressView().controlSize(.small)
+                            Button("Stop") { app.cancelGooglePick() }.controlSize(.small)
+                        } else {
+                            Button(app.googleConnected ? "Google Photos…" : "Connect Google Photos…") { pickGoogle(ref) }
+                                .controlSize(.small)
+                        }
                     }
                     Spacer()
-                    if app.googleBusy {
-                        ProgressView().controlSize(.small)
-                        Button("Stop") { app.cancelGooglePick() }.controlSize(.small)
-                    } else if app.googleConnected {
-                        Button("Choose from Google Photos…") { pick(ref) }
-                            .buttonStyle(.borderedProminent).controlSize(.small)
-                    } else {
-                        Button("Connect Google Photos…") { pick(ref) }.controlSize(.small)
-                    }
                 }
                 status
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4])).foregroundStyle(.secondary.opacity(0.5)))
+            .background(RoundedRectangle(cornerRadius: 10).fill(dropTargeted ? Color.accentColor.opacity(0.12) : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(
+                style: StrokeStyle(lineWidth: dropTargeted ? 2 : 1, dash: [4])
+            ).foregroundStyle(dropTargeted ? Color.accentColor : Color.secondary.opacity(0.5)))
+            .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
+                handleDrop(providers, for: ref)
+            }
         }
     }
 
     @ViewBuilder private var status: some View {
-        if let s = app.googleStatus { Text(s).font(.caption).foregroundStyle(.secondary) }
+        if let err = localAnchorError {
+            Text(err).font(.caption).foregroundStyle(.red)
+        } else if let s = app.googleStatus {
+            Text(s).font(.caption).foregroundStyle(.secondary)
+        }
     }
 
-    private var gIcon: some View {
-        RoundedRectangle(cornerRadius: 4)
-            .fill(AngularGradient(colors: [.red, .yellow, .green, .blue, .red], center: .center))
-            .frame(width: 16, height: 16)
+    private func pickLocalPhoto(for ref: MediaItem) {
+        localAnchorError = nil
+        if let url = app.choosePhonePhoto() {
+            applyLocalPhonePhoto(url, for: ref)
+        }
+        app.showPopover()
     }
 
-    private func pick(_ ref: MediaItem) {
+    private func handleDrop(_ providers: [NSItemProvider], for ref: MediaItem) -> Bool {
+        guard let provider = providers.first(where: { $0.canLoadObject(ofClass: URL.self) }) else { return false }
+        _ = provider.loadObject(ofClass: URL.self) { url, _ in
+            guard let url else { return }
+            DispatchQueue.main.async {
+                applyLocalPhonePhoto(url, for: ref)
+            }
+        }
+        return true
+    }
+
+    private func applyLocalPhonePhoto(_ url: URL, for ref: MediaItem) {
+        localAnchorError = nil
+        guard let phoneDate = PhonePhotoAnchorReader.captureDate(for: url, fallbackTimeZone: model.targetTimeZone) else {
+            localAnchorError = "Couldn't read a capture date from “\(url.lastPathComponent)”. Try an original phone photo (JPEG or HEIC)."
+            return
+        }
+        model.setAnchor(cameraItemID: ref.id, phoneDate: phoneDate, localPhotoURL: url)
+    }
+
+    private func pickGoogle(_ ref: MediaItem) {
+        localAnchorError = nil
         app.chooseFromGooglePhotos(model: model, cameraItemID: ref.id)
     }
 }

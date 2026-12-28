@@ -6,6 +6,9 @@ public enum MediaClassifier {
         "jpg", "jpeg", "arw", "dng", "heic", "heif", "hif", "cr2", "cr3",
         "nef", "nrw", "raf", "orf", "rw2", "insp", "gpr",
     ]
+    static let rawPhotoExtensions: Set<String> = [
+        "arw", "dng", "cr2", "cr3", "nef", "nrw", "raf", "orf", "rw2", "gpr",
+    ]
     static let videoExtensions: Set<String> = ["mp4", "mov", "mts", "m2ts", "insv", "avi"]
     static let sidecarExtensions: Set<String> = ["xml", "srt", "thm"]
     static let proxyExtensions: Set<String> = ["lrf", "lrv"]
@@ -15,6 +18,10 @@ public enum MediaClassifier {
         if photoExtensions.contains(e) { return .photo }
         if videoExtensions.contains(e) { return .video }
         return nil
+    }
+
+    public static func isRAWExtension(_ ext: String) -> Bool {
+        rawPhotoExtensions.contains(ext.lowercased())
     }
 
     public static func isSidecarExtension(_ ext: String, includeProxies: Bool) -> Bool {

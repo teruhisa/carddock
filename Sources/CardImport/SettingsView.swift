@@ -22,7 +22,7 @@ struct SettingsView: View {
                             .background(RoundedRectangle(cornerRadius: 7).stroke(Color.primary.opacity(0.1)))
                         }
                     }
-                    Text("Sony and DJI are on by default. Cards from brands that are off are ignored.")
+                    Text("Cards from unchecked brands are ignored. Enable Other (DCIM) to detect any standard camera card.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
 
@@ -42,15 +42,48 @@ struct SettingsView: View {
                             app.showPopover()
                         }
                     }
+                    line("Backup drive (optional)") {
+                        Text(app.preferences.secondaryDestinationPath ?? "Off").foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle)
+                        if app.preferences.secondaryDestinationPath != nil {
+                            Button("Clear") {
+                                if case .review(let m) = app.phase {
+                                    app.setSecondaryDestination(nil, for: m)
+                                } else {
+                                    app.updatePreferences { $0.secondaryDestinationPath = nil }
+                                }
+                            }
+                            .controlSize(.small)
+                        }
+                        Button(app.preferences.secondaryDestinationPath == nil ? "Add…" : "Change…") {
+                            let start = app.preferences.secondaryDestinationPath.map { URL(fileURLWithPath: $0) }
+                            if let url = app.chooseFolder(startingAt: start) {
+                                if case .review(let m) = app.phase {
+                                    app.setSecondaryDestination(url, for: m)
+                                } else {
+                                    app.updatePreferences { $0.secondaryDestinationPath = url.path }
+                                }
+                            }
+                            app.showPopover()
+                        }
+                    }
+                    line("Folder layout") {
+                        Picker("", selection: Binding(get: { app.preferences.folderLayout },
+                                                      set: { v in app.updatePreferences { $0.folderLayout = v } })) {
+                            ForEach(FolderLayoutPreset.allCases, id: \.self) { preset in
+                                Text(Fmt.folderLayout(preset)).tag(preset)
+                            }
+                        }
+                        .labelsHidden()
+                        .controlSize(.small)
+                        .frame(maxWidth: 270)
+                    }
                     line("Smart cluster gap") {
                         Slider(value: Binding(get: { app.preferences.clusterGapHours },
                                               set: { v in app.updatePreferences { $0.clusterGapHours = v } }),
                                in: 6...168, step: 6)
                             .frame(width: 160)
                         Text("\(Int(app.preferences.clusterGapHours)) hours").monospacedDigit().frame(width: 70, alignment: .trailing)
-                    }
-                    line("Folder name") {
-                        Text("YYYY-MM-DD Event name / Photos, Videos").font(.caption).foregroundStyle(.secondary)
                     }
                 }
 
@@ -61,7 +94,7 @@ struct SettingsView: View {
                                 Text(email).font(.caption).foregroundStyle(.secondary)
                                 Button("Disconnect") { app.disconnectGoogle() }.controlSize(.small)
                             } else {
-                                Text("Not connected. Connect from Adjust photo time.").font(.caption).foregroundStyle(.secondary)
+                                Text("Not connected. Connect from Adjust time.").font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -71,6 +104,7 @@ struct SettingsView: View {
                     toggle("Open panel automatically when a card is mounted", \.autoOpenPanel)
                     toggle("Launch at login", \.launchAtLogin)
                     toggle("Eject card when done", \.ejectWhenDone)
+                    toggle("Also adjust video dates when shifting camera clock", \.shiftVideoTimestamps)
                     toggle("Include drone and action-cam proxy files (.LRF, .LRV)", \.includeProxies)
                     Text("Delete after import is always off by default and is chosen per import.")
                         .font(.caption).foregroundStyle(.secondary)

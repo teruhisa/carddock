@@ -21,8 +21,9 @@ struct PanelView: View {
         }
     }
 
-    /// IdleView (Compact Readiness Hub) and ReviewView (Split Studio) render their own tailored unified headers.
+    /// Onboarding, IdleView (Compact Readiness Hub), and ReviewView (Split Studio) render their own tailored unified headers.
     private var showsStandardHeader: Bool {
+        if app.needsOnboarding { return false }
         if app.showingSettings { return true }
         switch app.phase {
         case .idle, .review: return false
@@ -31,7 +32,9 @@ struct PanelView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if app.showingSettings {
+        if app.needsOnboarding {
+            OnboardingView(app: app)
+        } else if app.showingSettings {
             SettingsView(app: app)
         } else {
             switch app.phase {
@@ -360,8 +363,13 @@ struct CopyingView: View {
             VStack(alignment: .leading, spacing: 5) {
                 step("Checked free space", .done)
                 step("Created folders", .done)
-                step("Copying and verifying \(Fmt.plural(p.filesTotal, "file"))", done ? .done : .active)
-                if let t = state.writesTime { step("Writing corrected photo times (\(t))", done ? .done : .active) }
+                step(state.backupDestinationName.map { "Copying and verifying \(Fmt.plural(p.filesTotal, "file")) (+ backup to \($0))" }
+                     ?? "Copying and verifying \(Fmt.plural(p.filesTotal, "file"))",
+                     done ? .done : .active)
+                if let t = state.writesTime {
+                    step(state.shiftsVideos ? "Writing corrected photo & video times (\(t))" : "Writing corrected photo times (\(t))",
+                         done ? .done : .active)
+                }
                 if state.deletes { step("Deleting verified files from card", done ? .active : .pending) }
                 if state.ejects { step("Ejecting card", .pending) }
             }
@@ -433,6 +441,12 @@ struct DoneView: View {
                 .font(.caption).foregroundStyle(.secondary)
                 .lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center)
                 .textSelection(.enabled)
+            if let backup = r.secondaryEventFolder {
+                Text("Backup: \(backup.path)")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle).multilineTextAlignment(.center)
+                    .textSelection(.enabled)
+            }
             if !r.failed.isEmpty {
                 Text("\(Fmt.plural(r.failed.count, "file")) failed verification and \(r.failed.count == 1 ? "stays" : "stay") on the card:\n" +
                      r.failed.prefix(5).map(\.lastPathComponent).joined(separator: ", "))

@@ -256,3 +256,189 @@ public enum TimeOffsetAdvisor {
         return String(format: "%@%02d:%02d", offset < 0 ? "-" : "+", total / 60, total % 60)
     }
 }
+
+/// Reads the capture timestamp from a local phone photo (drag-and-drop or file picker) for zero-setup clock anchoring.
+public enum PhonePhotoAnchorReader {
+    public static func captureDate(for url: URL, fallbackTimeZone: TimeZone = .current) -> Date? {
+        let opts = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, opts),
+              CGImageSourceGetCount(src) > 0,
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, opts) as? [CFString: Any] else {
+            return nil
+        }
+        let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
+        let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]
+        let raw = (exif[kCGImagePropertyExifDateTimeOriginal] as? String)
+            ?? (exif[kCGImagePropertyExifDateTimeDigitized] as? String)
+            ?? (tiff[kCGImagePropertyTIFFDateTime] as? String)
+        guard let raw else { return nil }
+
+        let offsetStr = (exif[kCGImagePropertyExifOffsetTimeOriginal] as? String)
+            ?? (exif[kCGImagePropertyExifOffsetTimeDigitized] as? String)
+            ?? (exif[kCGImagePropertyExifOffsetTime] as? String)
+        let tz: TimeZone
+        if let offsetSecs = offsetStr.flatMap(ExifDate.parseOffset),
+           let explicit = TimeZone(secondsFromGMT: offsetSecs) {
+            tz = explicit
+        } else {
+            tz = fallbackTimeZone
+        }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = tz
+        return ExifDate.parse(raw, calendar: cal)
+    }
+}
+
+public enum VideoTimeShiftOutcome: Equatable, Sendable {
+    case patchedContainerAndFileDates
+    case updatedFileDatesOnly
+}
+
+/// Lossless, constant-memory in-place video timestamp shifter.
+/// Patches ISOBMFF / QuickTime container header atoms (`mvhd`, `tkhd`, `mdhd`) when present and updates file dates.
+public enum VideoTimestampWriter {
+    private static let quickTimeEpochOffset: TimeInterval = 2_082_844_800 // 1904-01-01 to 1970-01-01
+
+    public static func shift(fileAt url: URL, by offset: TimeInterval) throws -> VideoTimeShiftOutcome {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: url.path) else { throw TimeShiftError.unreadable }
+
+        // Snapshot original filesystem dates BEFORE patching container bytes (writing bumps mtime to now).
+        let attrs = try fm.attributesOfItem(atPath: url.path)
+        var updates: [FileAttributeKey: Any] = [:]
+        if let created = attrs[.creationDate] as? Date {
+            updates[.creationDate] = created.addingTimeInterval(offset)
+        }
+        if let modified = attrs[.modificationDate] as? Date {
+            updates[.modificationDate] = modified.addingTimeInterval(offset)
+        }
+
+        let patchedAtoms = (try? patchISOBMFF(fileAt: url, by: offset)) ?? 0
+
+        // Apply shifted creation & modification dates so Finder and editors stay consistent.
+        if !updates.isEmpty {
+            try fm.setAttributes(updates, ofItemAtPath: url.path)
+        }
+
+        return patchedAtoms > 0 ? .patchedContainerAndFileDates : .updatedFileDatesOnly
+    }
+
+    private static func patchISOBMFF(fileAt url: URL, by offset: TimeInterval) throws -> Int {
+        let handle = try FileHandle(forUpdating: url)
+        defer { try? handle.close() }
+        let fileEnd = try handle.seekToEnd()
+        guard fileEnd >= 16 else { return 0 }
+
+        var patched = 0
+        try walkBoxes(handle: handle, start: 0, end: fileEnd, depth: 0, offset: offset, patched: &patched)
+        if patched > 0 { try handle.synchronize() }
+        return patched
+    }
+
+    private static func walkBoxes(handle: FileHandle, start: UInt64, end: UInt64, depth: Int,
+                                  offset: TimeInterval, patched: inout Int) throws {
+        guard depth < 6 else { return }
+        var pos = start
+        var steps = 0
+        while pos + 8 <= end && steps < 4096 {
+            steps += 1
+            try handle.seek(toOffset: pos)
+            guard let header = try handle.read(upToCount: 8), header.count == 8 else { break }
+            let size32 = readBE32(header, at: 0)
+            let type = String(decoding: header[4..<8], as: UTF8.self)
+            var headerSize: UInt64 = 8
+            var boxSize: UInt64
+            if size32 == 0 {
+                boxSize = end - pos
+            } else if size32 == 1 {
+                guard pos + 16 <= end, let ext = try handle.read(upToCount: 8), ext.count == 8 else { break }
+                boxSize = readBE64(ext, at: 0)
+                headerSize = 16
+            } else {
+                boxSize = UInt64(size32)
+            }
+            guard boxSize >= headerSize, pos + boxSize <= end else { break }
+            let payloadStart = pos + headerSize
+            let boxEnd = pos + boxSize
+
+            switch type {
+            case "moov", "trak", "mdia":
+                try walkBoxes(handle: handle, start: payloadStart, end: boxEnd, depth: depth + 1,
+                              offset: offset, patched: &patched)
+            case "mvhd", "tkhd", "mdhd":
+                if try patchFullBoxTimestamps(handle: handle, payloadStart: payloadStart, boxEnd: boxEnd, offset: offset) {
+                    patched += 1
+                }
+            default:
+                break
+            }
+            pos = boxEnd
+        }
+    }
+
+    /// Patches creation_time and modification_time at the start of a FullBox (`mvhd`, `tkhd`, `mdhd`).
+    private static func patchFullBoxTimestamps(handle: FileHandle, payloadStart: UInt64,
+                                               boxEnd: UInt64, offset: TimeInterval) throws -> Bool {
+        guard payloadStart + 12 <= boxEnd else { return false }
+        try handle.seek(toOffset: payloadStart)
+        guard let versionHeader = try handle.read(upToCount: 4), versionHeader.count == 4 else { return false }
+        let version = versionHeader[0]
+        let delta = Int64(offset.rounded())
+
+        if version == 0 {
+            guard payloadStart + 12 <= boxEnd, let buf = try handle.read(upToCount: 8), buf.count == 8 else { return false }
+            let c = readBE32(buf, at: 0)
+            let m = readBE32(buf, at: 4)
+            guard c > 0 || m > 0 else { return false }
+            let newC = c > 0 ? UInt32(clamping: Int64(c) + delta) : 0
+            let newM = m > 0 ? UInt32(clamping: Int64(m) + delta) : 0
+            try handle.seek(toOffset: payloadStart + 4)
+            try handle.write(contentsOf: writeBE32(newC) + writeBE32(newM))
+            return true
+        } else if version == 1 {
+            guard payloadStart + 20 <= boxEnd, let buf = try handle.read(upToCount: 16), buf.count == 16 else { return false }
+            let c = readBE64(buf, at: 0)
+            let m = readBE64(buf, at: 8)
+            guard c > 0 || m > 0 else { return false }
+            let newC = c > 0 ? shiftU64(c, by: delta) : 0
+            let newM = m > 0 ? shiftU64(m, by: delta) : 0
+            try handle.seek(toOffset: payloadStart + 4)
+            try handle.write(contentsOf: writeBE64(newC) + writeBE64(newM))
+            return true
+        }
+        return false
+    }
+
+    private static func shiftU64(_ value: UInt64, by delta: Int64) -> UInt64 {
+        if delta >= 0 {
+            let add = UInt64(delta)
+            return value > UInt64.max - add ? UInt64.max : value + add
+        } else {
+            let sub = UInt64(delta == Int64.min ? UInt64(Int64.max) + 1 : UInt64(-delta))
+            return value > sub ? value - sub : 0
+        }
+    }
+
+    private static func readBE32(_ data: Data, at i: Int) -> UInt32 {
+        let s = data.startIndex + i
+        return UInt32(data[s]) << 24 | UInt32(data[s + 1]) << 16 | UInt32(data[s + 2]) << 8 | UInt32(data[s + 3])
+    }
+
+    private static func readBE64(_ data: Data, at i: Int) -> UInt64 {
+        UInt64(readBE32(data, at: i)) << 32 | UInt64(readBE32(data, at: i + 4))
+    }
+
+    private static func writeBE32(_ v: UInt32) -> Data {
+        Data([UInt8((v >> 24) & 0xFF), UInt8((v >> 16) & 0xFF), UInt8((v >> 8) & 0xFF), UInt8(v & 0xFF)])
+    }
+
+    private static func writeBE64(_ v: UInt64) -> Data {
+        writeBE32(UInt32((v >> 32) & 0xFFFF_FFFF)) + writeBE32(UInt32(v & 0xFFFF_FFFF))
+    }
+
+    /// Converts a Date to QuickTime 1904-epoch seconds (useful for tests & inspection).
+    public static func quickTimeSeconds(for date: Date) -> UInt64 {
+        let s = date.timeIntervalSince1970 + quickTimeEpochOffset
+        return s > 0 ? UInt64(s.rounded()) : 0
+    }
+}

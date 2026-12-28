@@ -250,14 +250,14 @@ struct ReviewView: View {
         let items = model.importItems
         let block = model.block
         let unavailable = destinationUnavailable
-        let hasPhotos = items.contains { $0.kind == .photo }
+        let backupBad = backupDestinationUnavailable
 
         return VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 13) {
-                    destinationSection(block: block, unavailable: unavailable, items: items)
+                    destinationSection(block: block, unavailable: unavailable, backupUnavailable: backupBad, items: items)
                     eventSection(items: items)
-                    if hasPhotos { photoTimeSection }
+                    if !items.isEmpty { photoTimeSection }
                     if let e = app.importError {
                         Text(e)
                             .font(.caption)
@@ -288,13 +288,13 @@ struct ReviewView: View {
                 .toggleStyle(.checkbox)
 
                 Button(action: attemptImport) {
-                    Text(importButtonTitle(items: items, block: block, unavailable: unavailable))
+                    Text(importButtonTitle(items: items, block: block, unavailable: unavailable || backupBad))
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
-                .disabled(block == .nothingSelected || block == .noDestination || isSpaceBlock(block) || existingUnchosen || unavailable)
+                .disabled(block == .nothingSelected || block == .noDestination || isSpaceBlock(block) || existingUnchosen || unavailable || backupBad)
             }
             .padding(.horizontal, 13).padding(.vertical, 11)
         }
@@ -312,13 +312,16 @@ struct ReviewView: View {
 
     // MARK: Sidebar 1 — Destination + Embedded Space Bar
 
-    private func destinationSection(block: ImportBlock?, unavailable: Bool, items: [MediaItem]) -> some View {
+    private func destinationSection(block: ImportBlock?, unavailable: Bool, backupUnavailable: Bool, items: [MediaItem]) -> some View {
         let dest = model.destination
         let free = unavailable ? nil : model.destinationAvailableBytes
         let required = ImportPlanner.requiredBytes(items)
         let need = required + Int64((Double(required) * SpaceChecker.margin).rounded(.up))
-        let spaceBad = isSpaceBlock(block)
+        let spaceBad = if case .insufficientSpace = block { true } else { false }
+        let backupSpaceBad = if case .insufficientBackupSpace = block { true } else { false }
         let name = dest?.lastPathComponent ?? "destination"
+        let sec = model.activeSecondaryDestination
+        let secFree = backupUnavailable ? nil : model.secondaryDestinationAvailableBytes
 
         return VStack(alignment: .leading, spacing: 5) {
             HStack {
@@ -385,6 +388,53 @@ struct ReviewView: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
 
+            // Optional Simultaneous Backup Drive
+            if let sec {
+                HStack(spacing: 6) {
+                    Image(systemName: backupUnavailable ? "exclamationmark.triangle.fill" : "externaldrive.badge.checkmark")
+                        .font(.system(size: 11))
+                        .foregroundStyle((backupUnavailable || backupSpaceBad) ? Color.red : Color.green)
+                    Text("Backup: \(sec.lastPathComponent)")
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 4)
+                    if backupUnavailable {
+                        Text("Offline").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.red)
+                    } else if let secFree {
+                        Text("\(Fmt.bytes(secFree))").font(.system(size: 10.5)).foregroundStyle(backupSpaceBad ? Color.red : Color.secondary)
+                    }
+                    Button {
+                        app.setSecondaryDestination(nil, for: model)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Remove backup drive")
+                }
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.045)))
+                .overlay(RoundedRectangle(cornerRadius: 7).stroke((backupUnavailable || backupSpaceBad) ? Color.red.opacity(0.45) : Color.primary.opacity(0.08)))
+            } else {
+                Button {
+                    if let url = app.chooseFolder(startingAt: nil) {
+                        app.setSecondaryDestination(url, for: model)
+                    }
+                    app.showPopover()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus.circle")
+                        Text("Add simultaneous backup drive…")
+                    }
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 1)
+            }
+
             if block == .noDestination {
                 Text("Choose a destination folder to continue.")
                     .font(.system(size: 11)).foregroundStyle(.secondary)
@@ -398,10 +448,30 @@ struct ReviewView: View {
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 7).fill(Color.red.opacity(0.1)))
+            } else if backupUnavailable, let sec {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                    Text("Backup drive “\(sec.lastPathComponent)” is disconnected. Reconnect it or remove backup.")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.system(size: 11)).foregroundStyle(.red)
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Color.red.opacity(0.1)))
             } else if case let .insufficientSpace(short)? = block {
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "xmark.octagon.fill")
                     Text("Need \(Fmt.bytes(short)) more on \(name). Choose another drive or deselect files.")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.system(size: 11)).foregroundStyle(.red)
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Color.red.opacity(0.1)))
+            } else if case let .insufficientBackupSpace(short)? = block, let sec {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "xmark.octagon.fill")
+                    Text("Need \(Fmt.bytes(short)) more on backup “\(sec.lastPathComponent)”.")
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.system(size: 11)).foregroundStyle(.red)
@@ -421,9 +491,10 @@ struct ReviewView: View {
 
     private func eventSection(items: [MediaItem]) -> some View {
         let folder = existingUnchosen ? "(choose an event folder)" : model.folderPreview
-        let fullTree = ImportPlanner.treePreview(destinationPath: model.destination?.path, folderName: folder, items: items)
-        let photoCount = items.filter { $0.kind == .photo }.count
-        let videoCount = items.count - photoCount
+        let fullTree = ImportPlanner.treePreview(destinationPath: model.destination?.path, folderName: folder,
+                                                 items: items, layout: model.folderLayout)
+        let photoItems = items.filter { $0.kind == .photo }
+        let videoCount = items.count - photoItems.count
         let sidecarCount = items.reduce(0) { $0 + $1.sidecars.count }
 
         return VStack(alignment: .leading, spacing: 6) {
@@ -515,7 +586,7 @@ struct ReviewView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
-                Text(compactSubfolderLine(photos: photoCount, videos: videoCount, sidecars: sidecarCount))
+                Text(compactSubfolderLine(photoItems: photoItems, videos: videoCount, sidecars: sidecarCount))
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -528,21 +599,28 @@ struct ReviewView: View {
         .onChange(of: model.destination) { _, _ in wantsExisting = false }
     }
 
-    private func compactSubfolderLine(photos: Int, videos: Int, sidecars: Int) -> String {
-        if photos == 0 && videos == 0 { return "No files selected" }
+    private func compactSubfolderLine(photoItems: [MediaItem], videos: Int, sidecars: Int) -> String {
+        if photoItems.isEmpty && videos == 0 { return "No files selected" }
         var parts: [String] = []
-        if photos > 0 { parts.append("Photos (\(photos))") }
+        if model.folderLayout == .splitRawJpg {
+            let raw = photoItems.filter { MediaClassifier.isRAWExtension($0.url.pathExtension) }.count
+            let jpg = photoItems.count - raw
+            if raw > 0 { parts.append("RAW (\(raw))") }
+            if jpg > 0 { parts.append("JPG (\(jpg))") }
+        } else if !photoItems.isEmpty {
+            parts.append("Photos (\(photoItems.count))")
+        }
         if videos > 0 { parts.append("Videos (\(videos))") }
         if sidecars > 0 { parts.append("+\(sidecars) sidecar\(sidecars == 1 ? "" : "s")") }
         return parts.joined(separator: " · ")
     }
 
-    // MARK: Sidebar 3 — Photo Time
+    // MARK: Sidebar 3 — Camera Clock
 
     private var photoTimeSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                sectionLabel("Photo Time")
+                sectionLabel("Camera Clock")
                 Spacer()
                 Button(model.photoOffset != 0 ? "\(TimeOffsetAdvisor.format(model.photoOffset)) · Edit…" : "Adjust…") {
                     app.showTimeSheet = true
@@ -570,7 +648,7 @@ struct ReviewView: View {
             } else if model.photoOffset != 0 {
                 HStack(spacing: 5) {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
-                    Text("Shifting copies by \(TimeOffsetAdvisor.format(model.photoOffset))\(model.anchor != nil ? " (anchored)" : "")")
+                    Text("Shifting \(model.shiftVideoTimestamps ? "photos & videos" : "photos") by \(TimeOffsetAdvisor.format(model.photoOffset))\(model.anchor != nil ? " (anchored)" : "")")
                         .lineLimit(1).truncationMode(.tail)
                 }
                 .font(.system(size: 11)).foregroundStyle(.secondary)
@@ -595,7 +673,10 @@ struct ReviewView: View {
     // MARK: Validation Helpers
 
     private func isSpaceBlock(_ b: ImportBlock?) -> Bool {
-        if case .insufficientSpace = b { return true } else { return false }
+        switch b {
+        case .insufficientSpace?, .insufficientBackupSpace?: return true
+        default: return false
+        }
     }
 
     private var destinationUnavailable: Bool {
@@ -605,11 +686,18 @@ struct ReviewView: View {
         return !(FileManager.default.fileExists(atPath: dest.path, isDirectory: &isDir) && isDir.boolValue)
     }
 
+    private var backupDestinationUnavailable: Bool {
+        let _ = app.volumeGeneration
+        guard let sec = model.activeSecondaryDestination else { return false }
+        var isDir: ObjCBool = false
+        return !(FileManager.default.fileExists(atPath: sec.path, isDirectory: &isDir) && isDir.boolValue)
+    }
+
     /// "Add to existing" is showing but no folder is chosen yet, so the import would silently become a new event.
     private var existingUnchosen: Bool { wantsExisting && model.target == .newEvent }
 
     private func attemptImport() {
-        if existingUnchosen || destinationUnavailable { return }
+        if existingUnchosen || destinationUnavailable || backupDestinationUnavailable { return }
         if model.block == .missingEventName {
             nameError = true
             nameFocused = true

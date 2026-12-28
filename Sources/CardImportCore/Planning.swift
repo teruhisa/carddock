@@ -1,7 +1,17 @@
 import Foundation
 
 public enum ImportError: Error, Equatable {
-    case emptyEventName, nothingSelected, noDestination, insufficientSpace(shortBy: Int64), existingFolderMissing
+    case emptyEventName, nothingSelected, noDestination, insufficientSpace(shortBy: Int64),
+         insufficientBackupSpace(shortBy: Int64), existingFolderMissing
+}
+
+public enum FolderLayoutPreset: String, Codable, CaseIterable, Sendable {
+    /// `<Destination>/YYYY-MM-DD Event/Photos` and `/Videos`
+    case flatEvent
+    /// `<Destination>/YYYY/YYYY-MM-DD Event/Photos` and `/Videos`
+    case yearGrouped
+    /// `<Destination>/YYYY-MM-DD Event/Photos/RAW`, `/Photos/JPG`, and `/Videos`
+    case splitRawJpg
 }
 
 public enum ImportPlanner {
@@ -13,9 +23,12 @@ public enum ImportPlanner {
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Earliest capture date with `photoOffset` applied to photos only.
-    static func earliestDate(_ items: [MediaItem], photoOffset: TimeInterval) -> Date? {
-        items.map { $0.kind == .photo ? $0.captureDate.addingTimeInterval(photoOffset) : $0.captureDate }.min()
+    /// Earliest capture date with `photoOffset` applied to photos (and videos when `shiftVideos` is true).
+    static func earliestDate(_ items: [MediaItem], photoOffset: TimeInterval, shiftVideos: Bool = false) -> Date? {
+        items.map { item in
+            let applies = item.kind == .photo || shiftVideos
+            return applies ? item.captureDate.addingTimeInterval(photoOffset) : item.captureDate
+        }.min()
     }
 
     static func dayString(_ date: Date, calendar: Calendar) -> String {
@@ -24,11 +37,24 @@ public enum ImportPlanner {
     }
 
     public static func folderName(eventName: String, items: [MediaItem], photoOffset: TimeInterval,
-                                  calendar: Calendar) throws -> String {
+                                  shiftVideos: Bool = false, calendar: Calendar) throws -> String {
         let name = sanitize(eventName)
         guard !name.isEmpty else { throw ImportError.emptyEventName }
-        guard let first = earliestDate(items, photoOffset: photoOffset) else { throw ImportError.nothingSelected }
+        guard let first = earliestDate(items, photoOffset: photoOffset, shiftVideos: shiftVideos) else {
+            throw ImportError.nothingSelected
+        }
         return dayString(first, calendar: calendar) + " " + name
+    }
+
+    public static func relativeEventPath(eventName: String, items: [MediaItem], photoOffset: TimeInterval,
+                                         shiftVideos: Bool = false, layout: FolderLayoutPreset = .flatEvent,
+                                         calendar: Calendar) throws -> String {
+        let base = try folderName(eventName: eventName, items: items, photoOffset: photoOffset,
+                                  shiftVideos: shiftVideos, calendar: calendar)
+        if layout == .yearGrouped {
+            return String(base.prefix(4)) + "/" + base
+        }
+        return base
     }
 
     public static func subfolder(for kind: MediaKind) -> String {
@@ -38,16 +64,26 @@ public enum ImportPlanner {
         }
     }
 
+    public static func subfolder(for item: MediaItem, layout: FolderLayoutPreset = .flatEvent) -> String {
+        switch item.kind {
+        case .video:
+            return "Videos"
+        case .photo:
+            guard layout == .splitRawJpg else { return "Photos" }
+            return MediaClassifier.isRAWExtension(item.url.pathExtension) ? "Photos/RAW" : "Photos/JPG"
+        }
+    }
+
     public static func requiredBytes(_ items: [MediaItem]) -> Int64 {
         items.reduce(0) { $0 + $1.totalBytes }
     }
 
-    public static func treePreview(destinationPath: String?, folderName: String, items: [MediaItem]) -> String {
+    public static func treePreview(destinationPath: String?, folderName: String, items: [MediaItem],
+                                   layout: FolderLayoutPreset = .flatEvent) -> String {
         let root = destinationPath ?? "(no destination)"
         let rootLine = root.hasSuffix("/") ? root : "\(root)/"
         let photoItems = items.filter { $0.kind == .photo }
         let videoItems = items.filter { $0.kind == .video }
-        let photoSidecars = photoItems.reduce(0) { $0 + $1.sidecars.count }
         let videoSidecars = videoItems.reduce(0) { $0 + $1.sidecars.count }
 
         func countLabel(files: Int, sidecars: Int) -> String {
@@ -60,16 +96,34 @@ public enum ImportPlanner {
             rootLine,
             "└─ \(folderName)/",
         ]
-        switch (photoItems.isEmpty, videoItems.isEmpty) {
-        case (false, false):
-            lines.append("   ├─ Photos/  \(countLabel(files: photoItems.count, sidecars: photoSidecars))")
-            lines.append("   └─ Videos/  \(countLabel(files: videoItems.count, sidecars: videoSidecars))")
-        case (false, true):
-            lines.append("   └─ Photos/  \(countLabel(files: photoItems.count, sidecars: photoSidecars))")
-        case (true, false):
-            lines.append("   └─ Videos/  \(countLabel(files: videoItems.count, sidecars: videoSidecars))")
-        case (true, true):
+
+        var branches: [String] = []
+        if layout == .splitRawJpg {
+            let rawItems = photoItems.filter { MediaClassifier.isRAWExtension($0.url.pathExtension) }
+            let jpgItems = photoItems.filter { !MediaClassifier.isRAWExtension($0.url.pathExtension) }
+            if !rawItems.isEmpty {
+                let s = rawItems.reduce(0) { $0 + $1.sidecars.count }
+                branches.append("Photos/RAW/  \(countLabel(files: rawItems.count, sidecars: s))")
+            }
+            if !jpgItems.isEmpty {
+                let s = jpgItems.reduce(0) { $0 + $1.sidecars.count }
+                branches.append("Photos/JPG/  \(countLabel(files: jpgItems.count, sidecars: s))")
+            }
+        } else if !photoItems.isEmpty {
+            let photoSidecars = photoItems.reduce(0) { $0 + $1.sidecars.count }
+            branches.append("Photos/  \(countLabel(files: photoItems.count, sidecars: photoSidecars))")
+        }
+        if !videoItems.isEmpty {
+            branches.append("Videos/  \(countLabel(files: videoItems.count, sidecars: videoSidecars))")
+        }
+
+        if branches.isEmpty {
             lines.append("   └─ (no files selected)")
+        } else {
+            for (idx, branch) in branches.enumerated() {
+                let prefix = idx == branches.count - 1 ? "   └─ " : "   ├─ "
+                lines.append(prefix + branch)
+            }
         }
         return lines.joined(separator: "\n")
     }

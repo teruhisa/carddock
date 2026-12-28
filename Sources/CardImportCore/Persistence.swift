@@ -2,7 +2,11 @@ import Foundation
 
 public struct Preferences: Codable, Equatable, Sendable {
     public var destinationPath: String?
+    public var secondaryDestinationPath: String?
     public var enabledBrands: Set<CameraBrand>
+    public var hasCompletedOnboarding: Bool
+    public var folderLayout: FolderLayoutPreset
+    public var shiftVideoTimestamps: Bool
     public var clusterGapHours: Double
     public var autoOpenPanel: Bool
     public var launchAtLogin: Bool
@@ -12,7 +16,11 @@ public struct Preferences: Codable, Equatable, Sendable {
 
     public init() {
         destinationPath = nil
-        enabledBrands = [.sony, .dji]
+        secondaryDestinationPath = nil
+        enabledBrands = []
+        hasCompletedOnboarding = false
+        folderLayout = .flatEvent
+        shiftVideoTimestamps = false
         clusterGapHours = 48
         autoOpenPanel = true
         launchAtLogin = true
@@ -22,16 +30,27 @@ public struct Preferences: Codable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case destinationPath, enabledBrands, clusterGapHours, autoOpenPanel, launchAtLogin,
+        case destinationPath, secondaryDestinationPath, enabledBrands, hasCompletedOnboarding,
+             folderLayout, shiftVideoTimestamps, clusterGapHours, autoOpenPanel, launchAtLogin,
              ejectWhenDone, includeProxies, googleAccountEmail
     }
 
-    /// Missing keys fall back to defaults so older files keep loading.
+    /// Missing keys fall back to defaults so older files keep loading cleanly.
     public init(from decoder: Decoder) throws {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
         destinationPath = try c.decodeIfPresent(String.self, forKey: .destinationPath)
-        enabledBrands = try c.decodeIfPresent(Set<CameraBrand>.self, forKey: .enabledBrands) ?? enabledBrands
+        secondaryDestinationPath = try c.decodeIfPresent(String.self, forKey: .secondaryDestinationPath)
+        let decodedBrands = try c.decodeIfPresent(Set<CameraBrand>.self, forKey: .enabledBrands)
+        enabledBrands = decodedBrands ?? enabledBrands
+        if let explicitOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) {
+            hasCompletedOnboarding = explicitOnboarding
+        } else {
+            // Existing users upgrading from an earlier preferences.json already configured the app.
+            hasCompletedOnboarding = destinationPath != nil || !(decodedBrands ?? []).isEmpty
+        }
+        folderLayout = try c.decodeIfPresent(FolderLayoutPreset.self, forKey: .folderLayout) ?? folderLayout
+        shiftVideoTimestamps = try c.decodeIfPresent(Bool.self, forKey: .shiftVideoTimestamps) ?? shiftVideoTimestamps
         clusterGapHours = try c.decodeIfPresent(Double.self, forKey: .clusterGapHours) ?? clusterGapHours
         autoOpenPanel = try c.decodeIfPresent(Bool.self, forKey: .autoOpenPanel) ?? autoOpenPanel
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? launchAtLogin

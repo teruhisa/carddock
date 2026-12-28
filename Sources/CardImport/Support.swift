@@ -133,6 +133,14 @@ enum Fmt {
         case .generic: return "DCIM/*"
         }
     }
+
+    static func folderLayout(_ layout: FolderLayoutPreset) -> String {
+        switch layout {
+        case .flatEvent: return "YYYY-MM-DD Event / Photos, Videos"
+        case .yearGrouped: return "YYYY / YYYY-MM-DD Event / Photos, Videos"
+        case .splitRawJpg: return "YYYY-MM-DD Event / Photos/RAW, JPG, Videos"
+        }
+    }
 }
 
 /// Small thumbnail cache backed by CGImageSourceCreateThumbnailAtIndex.

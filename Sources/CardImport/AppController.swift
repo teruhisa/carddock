@@ -3,13 +3,16 @@ import SwiftUI
 import Observation
 import ServiceManagement
 import UserNotifications
+import UniformTypeIdentifiers
 import CardImportCore
 
 struct CopyState: Equatable {
     var folderName: String
+    var backupDestinationName: String?
     var progress: CopyProgress
     var startedAt: Date
     var writesTime: String?
+    var shiftsVideos: Bool = false
     var deletes: Bool
     var ejects: Bool
     var cancelling: Bool = false
@@ -104,7 +107,22 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
             applyLaunchAtLogin()
         }
 
-        // A card that was already inserted before launch.
+        // On first launch, open onboarding so users pick their camera brands; otherwise scan mounted cards.
+        if needsOnboarding {
+            DispatchQueue.main.async { [weak self] in self?.showPopover() }
+        } else {
+            scanMountedVolumes()
+        }
+    }
+
+    var needsOnboarding: Bool { !preferences.hasCompletedOnboarding }
+
+    func completeOnboarding(brands: Set<CameraBrand>, destination: URL?) {
+        updatePreferences {
+            $0.enabledBrands = brands
+            if let destination { $0.destinationPath = destination.path }
+            $0.hasCompletedOnboarding = true
+        }
         scanMountedVolumes()
     }
 
@@ -260,8 +278,11 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     }
 
     var preferredPopoverSize: NSSize {
+        if needsOnboarding {
+            return NSSize(width: 460, height: 500)
+        }
         if showingSettings {
-            return NSSize(width: 520, height: 590)
+            return NSSize(width: 540, height: 640)
         }
         switch phase {
         case .idle:
@@ -366,6 +387,12 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         refreshAlreadyImported(for: model, destination: url)
     }
 
+    func setSecondaryDestination(_ url: URL?, for model: ImportSessionModel) {
+        model.secondaryDestination = url
+        importError = nil
+        updatePreferences { $0.secondaryDestinationPath = url?.path }
+    }
+
     private func refreshAlreadyImported(for model: ImportSessionModel, destination url: URL) {
         duplicateRefreshTask?.cancel()
         let items = model.items
@@ -405,6 +432,16 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
             if before.ejectWhenDone != preferences.ejectWhenDone, model.ejectWhenDone != preferences.ejectWhenDone {
                 model.ejectWhenDone = preferences.ejectWhenDone
             }
+            if before.folderLayout != preferences.folderLayout, model.folderLayout != preferences.folderLayout {
+                model.folderLayout = preferences.folderLayout
+            }
+            if before.shiftVideoTimestamps != preferences.shiftVideoTimestamps,
+               model.shiftVideoTimestamps != preferences.shiftVideoTimestamps {
+                model.shiftVideoTimestamps = preferences.shiftVideoTimestamps
+            }
+            if before.secondaryDestinationPath != preferences.secondaryDestinationPath {
+                model.secondaryDestination = preferences.secondaryDestinationPath.map { URL(fileURLWithPath: $0, isDirectory: true) }
+            }
         }
     }
 
@@ -438,6 +475,21 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         return panel.runModal() == .OK ? panel.url : nil
     }
 
+    func choosePhonePhoto() -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.image]
+        panel.prompt = "Match Photo"
+        panel.message = "Choose a phone photo taken around the same moment as the reference shot."
+        let previousBehavior = popover.behavior
+        popover.behavior = .applicationDefined
+        defer { popover.behavior = previousBehavior }
+        NSApp.activate(ignoringOtherApps: true)
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
     // MARK: Eject
 
     func ejectCurrentCard() {
@@ -460,8 +512,11 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
             return
         }
         let folder = request.existingFolderName
-            ?? (try? ImportPlanner.folderName(eventName: request.eventName, items: request.items,
-                                              photoOffset: request.photoOffset, calendar: request.calendar))
+            ?? (try? ImportPlanner.relativeEventPath(eventName: request.eventName, items: request.items,
+                                                     photoOffset: request.photoOffset,
+                                                     shiftVideos: request.shiftVideoTimestamps,
+                                                     layout: request.folderLayout,
+                                                     calendar: request.calendar))
             ?? request.eventName
         let total = ImportPlanner.requiredBytes(request.items)
         let card = model.card
@@ -476,9 +531,11 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         importError = nil
         showTimeSheet = false
         phase = .copying(CopyState(folderName: folder,
+                                   backupDestinationName: request.secondaryDestinationRoot?.lastPathComponent,
                                    progress: CopyProgress(filesDone: 0, filesTotal: request.items.count, bytesDone: 0, bytesTotal: total),
                                    startedAt: Date(),
                                    writesTime: request.photoOffset != 0 ? TimeOffsetAdvisor.format(request.photoOffset) : nil,
+                                   shiftsVideos: request.shiftVideoTimestamps,
                                    deletes: request.deleteAfterImport, ejects: ejectWhenDone))
         statusItem.setBadge(false)
         statusItem.setProgress(0)
@@ -577,12 +634,13 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     /// `yyyy-MM-dd ` prefix is dropped so the next prefill does not get a second date.
     static func ledgerEventName(for request: ImportRequest) -> String {
         guard let existing = request.existingFolderName else { return ImportPlanner.sanitize(request.eventName) }
-        let chars = Array(existing)
+        let leaf = existing.split(separator: "/").last.map(String.init) ?? existing
+        let chars = Array(leaf)
         if chars.count > 11, chars[10] == " ", chars[4] == "-", chars[7] == "-",
            chars.prefix(10).enumerated().allSatisfy({ $0.offset == 4 || $0.offset == 7 || $0.element.isNumber }) {
             return ImportPlanner.sanitize(String(chars.dropFirst(11)))
         }
-        return ImportPlanner.sanitize(existing)
+        return ImportPlanner.sanitize(leaf)
     }
 
     static func describe(_ error: Error) -> String {
@@ -593,7 +651,9 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         case ImportError.existingFolderMissing:
             return "That event folder no longer exists. Pick another folder or start a new event. Nothing has been copied."
         case ImportError.insufficientSpace(let short):
-            return "Not enough space. You need \(Fmt.bytes(short)) more. Nothing has been copied."
+            return "Not enough space on destination. You need \(Fmt.bytes(short)) more. Nothing has been copied."
+        case ImportError.insufficientBackupSpace(let short):
+            return "Not enough space on your backup drive. You need \(Fmt.bytes(short)) more. Nothing has been copied."
         case let cocoa as CocoaError where cocoa.code == .fileReadNoSuchFile || cocoa.code == .fileNoSuchFile:
             return "The destination folder is unavailable. Reconnect the drive or choose another folder. Nothing has been copied."
         case let posix as POSIXError where posix.code == .ENOENT:
