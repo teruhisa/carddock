@@ -347,7 +347,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         closePopover()
         let menu = NSMenu()
 
-        let openItem = NSMenuItem(title: "Open Card Import", action: #selector(openFromMenu(_:)), keyEquivalent: "")
+        let openItem = NSMenuItem(title: "Open CardDock", action: #selector(openFromMenu(_:)), keyEquivalent: "")
         openItem.target = self
         menu.addItem(openItem)
 
@@ -357,7 +357,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "Quit Card Import", action: #selector(quit), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "Quit CardDock", action: #selector(quit), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
@@ -455,7 +455,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
                 try service.unregister()
             }
         } catch {
-            NSLog("Card Import: launch at login change failed: \(error)")
+            NSLog("CardDock: launch at login change failed: \(error)")
         }
     }
 
@@ -666,7 +666,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
 
     private func postNotification(title: String, body: String, folder: URL) {
         guard isBundled else {
-            NSLog("Card Import: \(title): \(body)")
+            NSLog("CardDock: \(title): \(body)")
             return
         }
         let content = UNMutableNotificationContent()

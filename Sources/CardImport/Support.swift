@@ -11,14 +11,14 @@ enum Storage {
     static var directory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        return base.appendingPathComponent("CardImport", isDirectory: true)
+        return base.appendingPathComponent("CardDock", isDirectory: true)
     }
     static var preferencesURL: URL { directory.appendingPathComponent("preferences.json") }
     static var cardsURL: URL { directory.appendingPathComponent("cards.json") }
 }
 
 enum Keychain {
-    static let service = "dev.cardimport.google"
+    static let service = "dev.carddock.google"
     static let account = "refresh_token"
 
     static func read() -> String? {

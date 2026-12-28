@@ -24,9 +24,9 @@ jobs:
       - name: Build release .app bundle and verify signature
         run: |
           ./scripts/make-app.sh
-          test -f .build/CardImport.app/Contents/MacOS/CardImport
-          test -f .build/CardImport.app/Contents/Info.plist
-          codesign --verify --deep --strict .build/CardImport.app
+          test -f .build/CardDock.app/Contents/MacOS/CardDock
+          test -f .build/CardDock.app/Contents/Info.plist
+          codesign --verify --deep --strict .build/CardDock.app
 
       - name: Package drag-to-Applications DMG
         run: |
@@ -36,8 +36,8 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: CardImport-macOS-DMG
+          name: CardDock-macOS-DMG
           path: |
-            .build/CardImport-*.dmg
+            .build/CardDock-*.dmg
             .build/SHA256SUMS.txt
           retention-days: 14

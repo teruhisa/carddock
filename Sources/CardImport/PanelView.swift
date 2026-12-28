@@ -97,8 +97,8 @@ struct HeaderView: View {
                 }
             } else {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(app.showingSettings ? "Settings" : "Card Import").fontWeight(.semibold)
-                    Text(app.showingSettings ? "Card Import preferences" : "Waiting for a camera card…")
+                    Text(app.showingSettings ? "Settings" : "CardDock").fontWeight(.semibold)
+                    Text(app.showingSettings ? "CardDock preferences" : "Waiting for a camera card…")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -145,7 +145,7 @@ struct IdleView: View {
                     .fill(hasError ? Color.red : (dest.unavailable ? Color.orange : Color.green))
                     .frame(width: 8, height: 8)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Card Import").font(.system(size: 13, weight: .semibold))
+                    Text("CardDock").font(.system(size: 13, weight: .semibold))
                     Text(hasError ? "Card read failed" : "Watching for camera cards")
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                 }

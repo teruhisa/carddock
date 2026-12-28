@@ -62,8 +62,8 @@ jobs:
           security list-keychain -d user -s "$KEYCHAIN_PATH"
 
           codesign --force --deep --options runtime --timestamp \
-            --sign "$APPLE_SIGNING_IDENTITY" .build/CardImport.app
-          codesign --verify --deep --strict .build/CardImport.app
+            --sign "$APPLE_SIGNING_IDENTITY" .build/CardDock.app
+          codesign --verify --deep --strict .build/CardDock.app
 
       - name: Package DMG & SHA-256 checksum
         run: |
@@ -77,7 +77,7 @@ jobs:
           APPLE_NOTARY_TEAM_ID: ${{ secrets.APPLE_NOTARY_TEAM_ID }}
           APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
         run: |
-          DMG=".build/CardImport-${{ steps.version.outputs.version }}-macos.dmg"
+          DMG=".build/CardDock-${{ steps.version.outputs.version }}-macos.dmg"
           xcrun notarytool submit "$DMG" \
             --apple-id "$APPLE_NOTARY_APPLE_ID" \
             --team-id "$APPLE_NOTARY_TEAM_ID" \
@@ -93,15 +93,15 @@ jobs:
           sed -e "s|__VERSION__|${VERSION}|g" \
               -e "s|__SHA256__|${SHA}|g" \
               -e "s|__REPO__|${GITHUB_REPOSITORY}|g" \
-              Casks/card-import.rb > .build/card-import.rb
+              Casks/carddock.rb > .build/carddock.rb
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
-          name: Card Import ${{ steps.version.outputs.tag }}
+          name: CardDock ${{ steps.version.outputs.tag }}
           generate_release_notes: true
           files: |
-            .build/CardImport-${{ steps.version.outputs.version }}-macos.dmg
+            .build/CardDock-${{ steps.version.outputs.version }}-macos.dmg
             .build/SHA256SUMS.txt
-            .build/card-import.rb
+            .build/carddock.rb

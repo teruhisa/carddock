@@ -16,13 +16,13 @@ final class StatusItemController: NSObject {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
         guard let button = item.button else { return }
-        let image = NSImage(systemSymbolName: "sdcard", accessibilityDescription: "Card Import")
+        let image = NSImage(systemSymbolName: "sdcard", accessibilityDescription: "CardDock")
         image?.isTemplate = true
         button.image = image
         button.target = self
         button.action = #selector(handleClick(_:))
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        button.toolTip = "Card Import"
+        button.toolTip = "CardDock"
         button.wantsLayer = true
 
         badge.backgroundColor = NSColor.systemRed.cgColor

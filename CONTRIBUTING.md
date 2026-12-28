@@ -1,10 +1,10 @@
-# Contributing to Card Import
+# Contributing to CardDock
 
-Thank you for your interest in contributing to **Card Import**! We welcome bug reports, camera-brand folder layouts, feature ideas, and pull requests.
+Thank you for your interest in contributing to **CardDock**! We welcome bug reports, camera-brand folder layouts, feature ideas, and pull requests.
 
 ## Architecture Overview
 
-Card Import is a zero-dependency Swift 6 package targeting macOS 14+ with a strict separation between core logic and the macOS UI shell:
+CardDock is a zero-dependency Swift 6 package targeting macOS 14+ with a strict separation between core logic and the macOS UI shell:
 
 - **`Sources/CardImportCore/`** — Pure, testable domain logic (`CardScanner`, `Selector`, `DuplicateFinder`, `ImportPlanner`, `ImportEngine`, `TimestampWriter`, `EventFolders`, `CardLedger`, `GooglePhotosPickerClient`, `ImportSessionModel`). All business logic belongs here with full unit test coverage.
 - **`Sources/CardImport/`** — Thin native macOS SwiftUI + AppKit menu-bar shell (`AppController`, `StatusItemController`, `PanelView`, `ReviewView`, `TimeSheetView`, `SettingsView`, `GoogleAuth`).
@@ -22,11 +22,11 @@ Card Import is a zero-dependency Swift 6 package targeting macOS 14+ with a stri
 # Run the full unit test suite (runs in <1 second)
 swift test
 
-# Build the release macOS .app bundle (.build/CardImport.app)
+# Build the release macOS .app bundle (.build/CardDock.app)
 ./scripts/make-app.sh
 
 # Launch the built app
-open .build/CardImport.app
+open .build/CardDock.app
 ```
 
 ## Adding Support for a New Camera Brand or File Format

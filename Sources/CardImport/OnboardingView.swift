@@ -19,9 +19,9 @@ struct OnboardingView: View {
                         .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(Color.accentColor)
                 }
-                Text("Welcome to Card Import")
+                Text("Welcome to CardDock")
                     .font(.system(size: 16, weight: .bold))
-                Text("Choose the cameras and drones you shoot with. Card Import will watch for those cards automatically.")
+                Text("Choose the cameras and drones you shoot with. CardDock will watch for those cards automatically.")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)

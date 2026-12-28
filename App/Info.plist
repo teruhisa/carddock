@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
-	<string>dev.cardimport.CardImport</string>
+	<string>dev.carddock.CardDock</string>
 	<key>CFBundleName</key>
-	<string>Card Import</string>
+	<string>CardDock</string>
 	<key>CFBundleDisplayName</key>
-	<string>Card Import</string>
+	<string>CardDock</string>
 	<key>CFBundleExecutable</key>
-	<string>CardImport</string>
+	<string>CardDock</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -28,16 +28,16 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>dev.cardimport.CardImport.oauth</string>
+			<string>dev.carddock.CardDock.oauth</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>dev.cardimport.CardImport</string>
+				<string>dev.carddock.CardDock</string>
 			</array>
 		</dict>
 	</array>
 	<key>GooglePhotosClientID</key>
 	<string></string>
 	<key>GooglePhotosRedirectURI</key>
-	<string>dev.cardimport.CardImport:/oauth2redirect</string>
+	<string>dev.carddock.CardDock:/oauth2redirect</string>
 </dict>
 </plist>

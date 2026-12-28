@@ -2,9 +2,9 @@
 import PackageDescription
 
 let package = Package(
-    name: "CardImport",
+    name: "CardDock",
     platforms: [.macOS(.v14)],
-    products: [.executable(name: "CardImport", targets: ["CardImport"])],
+    products: [.executable(name: "CardDock", targets: ["CardImport"])],
     targets: [
         .target(name: "CardImportCore"),
         .executableTarget(name: "CardImport", dependencies: ["CardImportCore"]),

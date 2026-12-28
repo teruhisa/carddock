@@ -113,7 +113,7 @@ struct SettingsView: View {
                 Divider()
 
                 HStack(spacing: 10) {
-                    Button("Quit Card Import") { app.quit() }
+                    Button("Quit CardDock") { app.quit() }
                         .buttonStyle(.bordered)
                     if let version = appVersion {
                         Text("v\(version)")

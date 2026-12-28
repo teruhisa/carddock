@@ -106,7 +106,7 @@ public enum TimestampWriter {
 
         let text = """
         <?xpacket begin="\u{FEFF}" id="W5M0MpCehiHzreSzNTczkc9d"?>
-        <x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Card Import">
+        <x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="CardDock">
          <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
           <rdf:Description rdf:about=""
             xmlns:exif="http://ns.adobe.com/exif/1.0/"
