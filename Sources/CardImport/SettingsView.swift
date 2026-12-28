@@ -5,9 +5,10 @@ struct SettingsView: View {
     @Bindable var app: AppController
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                section("Camera brands to detect") {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    section("Camera brands to detect") {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
                         ForEach(CameraBrand.allCases, id: \.self) { brand in
                             Toggle(isOn: brandBinding(brand)) {
@@ -114,24 +115,36 @@ struct SettingsView: View {
                     Text("Delete after import is always off by default and is chosen per import.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-
-                Divider()
-
-                HStack(spacing: 10) {
-                    Button("Quit CardDock") { app.quit() }
-                        .buttonStyle(.bordered)
-                    if let version = appVersion {
-                        Text("v\(version)")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-                    }
-                    Spacer()
-                    Button("Done") { app.showingSettings = false }
-                        .buttonStyle(.borderedProminent)
-                }
             }
             .padding(14)
         }
+
+            Divider()
+
+            HStack(spacing: 10) {
+                Button("Quit CardDock") { app.quit() }
+                    .buttonStyle(.bordered)
+                if let version = appVersion {
+                    Text("v\(version)")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+                Spacer()
+                Button {
+                    app.showingSettings = false
+                } label: {
+                    Text("Done")
+                        .fontWeight(.semibold)
+                        .padding(.horizontal, 10)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(Color.primary.opacity(0.03))
+        }
+        .onExitCommand { app.showingSettings = false }
     }
 
     @ViewBuilder

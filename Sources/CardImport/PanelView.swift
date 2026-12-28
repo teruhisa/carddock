@@ -84,7 +84,13 @@ struct HeaderView: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            if let card = app.currentCard {
+            if app.showingSettings {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Settings").fontWeight(.semibold)
+                    Text("CardDock preferences")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            } else if let card = app.currentCard {
                 Text(card.brand == .generic ? "CARD" : Fmt.brand(card.brand).uppercased())
                     .font(.system(size: 11, weight: .bold))
                     .kerning(0.5)
@@ -97,17 +103,27 @@ struct HeaderView: View {
                 }
             } else {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(app.showingSettings ? "Settings" : "CardDock").fontWeight(.semibold)
-                    Text(app.showingSettings ? "CardDock preferences" : "Waiting for a camera card…")
+                    Text("CardDock").fontWeight(.semibold)
+                    Text("Waiting for a camera card…")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
             Spacer()
-            Button { app.showingSettings.toggle() } label: { Image(systemName: "gearshape") }
-                .buttonStyle(.borderless).help("Settings")
-            if app.currentCard != nil, !isCopying {
-                Button { app.ejectCurrentCard() } label: { Image(systemName: "eject") }
-                    .buttonStyle(.borderless).help("Eject card")
+            if app.showingSettings {
+                Button { app.showingSettings = false } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help("Close Settings")
+            } else {
+                Button { app.showingSettings.toggle() } label: { Image(systemName: "gearshape") }
+                    .buttonStyle(.borderless).help("Settings")
+                if app.currentCard != nil, !isCopying {
+                    Button { app.ejectCurrentCard() } label: { Image(systemName: "eject") }
+                        .buttonStyle(.borderless).help("Eject card")
+                }
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
