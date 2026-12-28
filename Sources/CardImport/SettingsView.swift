@@ -100,6 +100,11 @@ struct SettingsView: View {
                     }
                 }
 
+                section("Updates") {
+                    toggle("Automatically check for updates", \.automaticallyCheckForUpdates)
+                    updateRow
+                }
+
                 section("Behavior") {
                     toggle("Open panel automatically when a card is mounted", \.autoOpenPanel)
                     toggle("Launch at login", \.launchAtLogin)
@@ -126,6 +131,70 @@ struct SettingsView: View {
                 }
             }
             .padding(14)
+        }
+    }
+
+    @ViewBuilder
+    private var updateRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Current version: v\(app.currentAppVersion.description)")
+                        .font(.system(size: 12))
+                    Text(updateStatusText)
+                        .font(.caption)
+                        .foregroundStyle(updateStatusColor)
+                }
+                Spacer()
+                if case .checking = app.updateState {
+                    ProgressView().controlSize(.small)
+                } else if case .downloading = app.updateState {
+                    ProgressView().controlSize(.small)
+                    Text("Downloading…").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Button("Check Now") { app.checkForUpdates(manual: true) }
+                        .controlSize(.small)
+                }
+            }
+            if case .available(let release) = app.updateState {
+                HStack(spacing: 8) {
+                    Button("Download & Open \(release.tagName)") { app.downloadAndOpenUpdate(release) }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    Button("Release Notes") { app.openReleasePage(release) }
+                        .controlSize(.small)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var updateStatusText: String {
+        switch app.updateState {
+        case .idle:
+            if let last = app.preferences.lastUpdateCheckAt {
+                return "Last checked \(Fmt.ago(last))"
+            }
+            return "Checks GitHub Releases for newer versions"
+        case .checking:
+            return "Checking GitHub Releases…"
+        case .upToDate:
+            return "You're up to date."
+        case .available(let release):
+            return "CardDock \(release.tagName) is available."
+        case .downloading(let release):
+            return "Downloading and verifying \(release.tagName)…"
+        case .failed(let message):
+            return message
+        }
+    }
+
+    private var updateStatusColor: Color {
+        switch app.updateState {
+        case .available: return .accentColor
+        case .failed: return .red
+        case .upToDate: return .green
+        default: return .secondary
         }
     }
 

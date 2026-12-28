@@ -163,6 +163,9 @@ struct IdleView: View {
 
             // Main Hub Body
             VStack(alignment: .leading, spacing: 10) {
+                if let release = app.bannerAvailableRelease {
+                    updateBanner(release)
+                }
                 if let e = app.scanError {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(e)
@@ -212,6 +215,45 @@ struct IdleView: View {
 
     private var enabledBrands: [CameraBrand] {
         CameraBrand.allCases.filter { app.preferences.enabledBrands.contains($0) }
+    }
+
+    private func updateBanner(_ release: ReleaseInfo) -> some View {
+        let downloading: Bool = {
+            if case .downloading = app.updateState { return true }
+            return false
+        }()
+        return HStack(spacing: 8) {
+            Image(systemName: "arrow.down.circle.fill")
+                .font(.system(size: 14))
+                .foregroundStyle(Color.accentColor)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("CardDock \(release.tagName) available")
+                    .font(.system(size: 11.5, weight: .semibold))
+                Text(downloading ? "Downloading & verifying DMG…" : "New release ready to install")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+            if downloading {
+                ProgressView().controlSize(.small)
+            } else {
+                Button("Update") { app.downloadAndOpenUpdate(release) }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.mini)
+                Button {
+                    app.skipUpdate(release)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Dismiss this version")
+            }
+        }
+        .padding(.horizontal, 9).padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.12)))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor.opacity(0.32)))
     }
 
     private var brandRow: some View {

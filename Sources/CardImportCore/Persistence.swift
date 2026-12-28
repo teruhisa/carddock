@@ -12,6 +12,9 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var launchAtLogin: Bool
     public var ejectWhenDone: Bool
     public var includeProxies: Bool
+    public var automaticallyCheckForUpdates: Bool
+    public var lastUpdateCheckAt: Date?
+    public var skippedUpdateVersion: String?
     public var googleAccountEmail: String?
 
     public init() {
@@ -26,13 +29,17 @@ public struct Preferences: Codable, Equatable, Sendable {
         launchAtLogin = true
         ejectWhenDone = true
         includeProxies = false
+        automaticallyCheckForUpdates = true
+        lastUpdateCheckAt = nil
+        skippedUpdateVersion = nil
         googleAccountEmail = nil
     }
 
     enum CodingKeys: String, CodingKey {
         case destinationPath, secondaryDestinationPath, enabledBrands, hasCompletedOnboarding,
              folderLayout, shiftVideoTimestamps, clusterGapHours, autoOpenPanel, launchAtLogin,
-             ejectWhenDone, includeProxies, googleAccountEmail
+             ejectWhenDone, includeProxies, automaticallyCheckForUpdates, lastUpdateCheckAt,
+             skippedUpdateVersion, googleAccountEmail
     }
 
     /// Missing keys fall back to defaults so older files keep loading cleanly.
@@ -56,6 +63,9 @@ public struct Preferences: Codable, Equatable, Sendable {
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? launchAtLogin
         ejectWhenDone = try c.decodeIfPresent(Bool.self, forKey: .ejectWhenDone) ?? ejectWhenDone
         includeProxies = try c.decodeIfPresent(Bool.self, forKey: .includeProxies) ?? includeProxies
+        automaticallyCheckForUpdates = try c.decodeIfPresent(Bool.self, forKey: .automaticallyCheckForUpdates) ?? automaticallyCheckForUpdates
+        lastUpdateCheckAt = try c.decodeIfPresent(Date.self, forKey: .lastUpdateCheckAt)
+        skippedUpdateVersion = try c.decodeIfPresent(String.self, forKey: .skippedUpdateVersion)
         googleAccountEmail = try c.decodeIfPresent(String.self, forKey: .googleAccountEmail)
     }
 }

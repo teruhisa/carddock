@@ -17,6 +17,9 @@ struct PersistenceTests {
         #expect(p.launchAtLogin == true)
         #expect(p.ejectWhenDone == true)
         #expect(p.includeProxies == false)
+        #expect(p.automaticallyCheckForUpdates == true)
+        #expect(p.lastUpdateCheckAt == nil)
+        #expect(p.skippedUpdateVersion == nil)
         #expect(p.googleAccountEmail == nil)
     }
 
@@ -37,6 +40,9 @@ struct PersistenceTests {
         p.launchAtLogin = false
         p.ejectWhenDone = false
         p.includeProxies = true
+        p.automaticallyCheckForUpdates = false
+        p.lastUpdateCheckAt = Fx.date("2026-12-27 12:00:00")
+        p.skippedUpdateVersion = "v1.2.0"
         p.googleAccountEmail = "you@example.com"
         try PreferencesStore(fileURL: url).save(p)
         #expect(PreferencesStore(fileURL: url).load() == p)

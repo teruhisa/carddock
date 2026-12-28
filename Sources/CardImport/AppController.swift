@@ -24,6 +24,15 @@ struct DoneState: Equatable {
     var ejected: Bool
 }
 
+enum UpdateState: Equatable {
+    case idle
+    case checking
+    case upToDate
+    case available(ReleaseInfo)
+    case downloading(ReleaseInfo)
+    case failed(String)
+}
+
 enum Phase {
     case idle
     case scanning(MountedCard)
@@ -45,10 +54,12 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     var showTimeSheet = false
     var googleStatus: String?
     var googleBusy = false
+    var updateState: UpdateState = .idle { didSet { syncPopoverSize() } }
     var volumeGeneration = 0 { didSet { syncPopoverSize() } }
 
     @ObservationIgnored let googleConfig: GoogleConfig?
     @ObservationIgnored private(set) var googleAuth: GoogleAuth?
+    @ObservationIgnored private let updateChecker = UpdateChecker()
     @ObservationIgnored private let prefsStore = PreferencesStore(fileURL: Storage.preferencesURL)
     @ObservationIgnored private let ledger = CardLedger(fileURL: Storage.cardsURL)
     @ObservationIgnored private var coordinator: MountCoordinator!
@@ -60,6 +71,8 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     @ObservationIgnored private var googleTask: Task<Void, Never>?
     @ObservationIgnored private var googleTaskID: UUID?
     @ObservationIgnored private var duplicateRefreshTask: Task<Void, Never>?
+    @ObservationIgnored private var updateTask: Task<Void, Never>?
+    @ObservationIgnored private var autoUpdateLoopTask: Task<Void, Never>?
 
     nonisolated static let notificationCategory = "IMPORT_DONE"
     nonisolated static let showInFinderAction = "SHOW_IN_FINDER"
@@ -113,6 +126,8 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         } else {
             scanMountedVolumes()
         }
+
+        startAutoUpdateLoop()
     }
 
     var needsOnboarding: Bool { !preferences.hasCompletedOnboarding }
@@ -282,15 +297,16 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
             return NSSize(width: 460, height: 500)
         }
         if showingSettings {
-            return NSSize(width: 540, height: 640)
+            return NSSize(width: 540, height: 660)
         }
         switch phase {
         case .idle:
             let recentCount = idleRecentFolders.count
             let base: CGFloat = 176
             let statusExtra: CGFloat = scanError != nil ? 68 : 26
+            let updateExtra: CGFloat = bannerAvailableRelease != nil ? 62 : 0
             let recentExtra: CGFloat = recentCount > 0 ? CGFloat(24 + recentCount * 30) : 0
-            return NSSize(width: 360, height: base + statusExtra + recentExtra)
+            return NSSize(width: 360, height: base + statusExtra + updateExtra + recentExtra)
         case .scanning:
             return NSSize(width: 360, height: 180)
         case .review:
@@ -351,6 +367,16 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         openItem.target = self
         menu.addItem(openItem)
 
+        let updateTitle: String
+        if let release = availableRelease {
+            updateTitle = "Update Available (\(release.tagName))…"
+        } else {
+            updateTitle = "Check for Updates…"
+        }
+        let updateItem = NSMenuItem(title: updateTitle, action: #selector(checkUpdatesFromMenu(_:)), keyEquivalent: "")
+        updateItem.target = self
+        menu.addItem(updateItem)
+
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettingsFromMenu(_:)), keyEquivalent: "")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -367,6 +393,12 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     @objc private func openFromMenu(_ sender: Any?) {
         showingSettings = false
         showPopover()
+    }
+
+    @objc private func checkUpdatesFromMenu(_ sender: Any?) {
+        showingSettings = true
+        showPopover()
+        checkForUpdates(manual: true)
     }
 
     @objc private func openSettingsFromMenu(_ sender: Any?) {
@@ -696,6 +728,131 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
 
     func showInFinder(_ url: URL) {
         NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    // MARK: Auto-Updates (GitHub Releases)
+
+    var currentAppVersion: AppVersion {
+        if let raw = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+           let parsed = AppVersion(raw) {
+            return parsed
+        }
+        return AppVersion(major: 1, minor: 0, patch: 0)
+    }
+
+    var availableRelease: ReleaseInfo? {
+        switch updateState {
+        case .available(let r), .downloading(let r): return r
+        default: return nil
+        }
+    }
+
+    var bannerAvailableRelease: ReleaseInfo? {
+        guard let release = availableRelease,
+              preferences.skippedUpdateVersion != release.tagName else { return nil }
+        return release
+    }
+
+    private func startAutoUpdateLoop() {
+        autoUpdateLoopTask?.cancel()
+        autoUpdateLoopTask = Task { [weak self] in
+            // Short startup delay so launch stays instant.
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            while !Task.isCancelled {
+                if let self, self.preferences.automaticallyCheckForUpdates,
+                   UpdateChecker.shouldAutoCheck(lastCheck: self.preferences.lastUpdateCheckAt) {
+                    self.checkForUpdates(manual: false)
+                }
+                // Re-evaluate every 6 hours; actual network call is throttled to 24 hours.
+                try? await Task.sleep(nanoseconds: 6 * 3600 * 1_000_000_000)
+            }
+        }
+    }
+
+    func checkForUpdates(manual: Bool) {
+        if case .checking = updateState { return }
+        if case .downloading = updateState { return }
+        if manual { updateState = .checking }
+
+        let current = currentAppVersion
+        let checker = updateChecker
+        updateTask?.cancel()
+        updateTask = Task { [weak self] in
+            do {
+                let outcome = try await checker.check(currentVersion: current)
+                guard !Task.isCancelled, let self else { return }
+                self.updatePreferences { $0.lastUpdateCheckAt = Date() }
+                switch outcome {
+                case .updateAvailable(let release):
+                    if manual, self.preferences.skippedUpdateVersion == release.tagName {
+                        self.updatePreferences { $0.skippedUpdateVersion = nil }
+                    }
+                    self.updateState = .available(release)
+                case .upToDate:
+                    self.updateState = manual ? .upToDate : .idle
+                }
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                if manual {
+                    self.updateState = .failed(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    func skipUpdate(_ release: ReleaseInfo) {
+        updatePreferences { $0.skippedUpdateVersion = release.tagName }
+    }
+
+    func openReleasePage(_ release: ReleaseInfo) {
+        NSWorkspace.shared.open(release.releasePageURL)
+    }
+
+    /// Downloads the release DMG, verifies its SHA-256 against SHA256SUMS.txt when present, and opens it.
+    func downloadAndOpenUpdate(_ release: ReleaseInfo) {
+        guard let dmgURL = release.dmgDownloadURL else {
+            openReleasePage(release)
+            return
+        }
+        if case .downloading = updateState { return }
+        updateState = .downloading(release)
+
+        updateTask?.cancel()
+        updateTask = Task { [weak self] in
+            do {
+                let (tempFile, response) = try await URLSession.shared.download(from: dmgURL)
+                if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                    throw UpdateCheckError.http(http.statusCode)
+                }
+
+                let fileName = dmgURL.lastPathComponent
+                let destDir = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+                    ?? FileManager.default.temporaryDirectory
+                let destURL = ImportPlanner.uniqueDestination(for: destDir.appendingPathComponent(fileName))
+                try FileManager.default.moveItem(at: tempFile, to: destURL)
+
+                // Verify SHA-256 checksum against the release's SHA256SUMS.txt when available.
+                if let sumsURL = release.checksumsURL {
+                    let (sumsData, sumsResp) = try await URLSession.shared.data(from: sumsURL)
+                    if let http = sumsResp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                       let sumsText = String(data: sumsData, encoding: .utf8),
+                       let expected = UpdateChecker.expectedSHA256(forFileName: fileName, inChecksumsText: sumsText) {
+                        let valid = try UpdateChecker.verifyFile(destURL, expectedSHA256: expected)
+                        if !valid {
+                            try? FileManager.default.removeItem(at: destURL)
+                            throw UpdateCheckError.checksumMismatch
+                        }
+                    }
+                }
+
+                guard !Task.isCancelled, let self else { return }
+                self.updateState = .available(release)
+                NSWorkspace.shared.open(destURL)
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                self.updateState = .failed(error.localizedDescription)
+            }
+        }
     }
 
     // MARK: Google Photos anchor

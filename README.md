@@ -73,7 +73,7 @@ Companion metadata files (sidecars like Sony `XML`, DJI `SRT`, and `THM` thumbna
 
 1. Open **[GitHub Releases](https://github.com/teruhisa/carddock/releases/latest)**, scroll to **Assets**, and download `CardDock-<version>-macos.dmg`.
 2. Open the `.dmg` and drag **CardDock** into your **Applications** folder.
-3. Launch **CardDock** — it runs quietly in the **top-right menu bar** (no Dock icon), enables Launch at Login by default, and walks you through selecting your cameras and destination folder. Click the menu-bar SD card icon → gear icon anytime to change **Settings**.
+3. Launch **CardDock** — it runs quietly in the **top-right menu bar** (no Dock icon), enables Launch at Login and automatic update checks by default, and walks you through selecting your cameras and destination folder. Click the menu-bar SD card icon → gear icon anytime to change **Settings** or check for updates.
 4. When macOS asks to allow access to **Removable Volumes**, click **Allow** so CardDock can read your memory cards (changeable anytime in *System Settings → Privacy & Security → Files & Folders*).
 
 > [!NOTE]
@@ -109,7 +109,7 @@ Works with **SD, microSD, CFexpress, and XQD** cards in any Mac card reader:
 <details>
 <summary><strong>Build locally, run tests, or configure optional Google Photos Picker</strong></summary>
 
-CardDock is a zero-dependency Swift package (Swift 6 toolchain, Swift 5 language mode) split into `CardImportCore` (domain logic + 115 unit tests) and `CardImport` (macOS SwiftUI + AppKit shell producing `CardDock.app`).
+CardDock is a zero-dependency Swift package (Swift 6 toolchain, Swift 5 language mode) split into `CardImportCore` (domain logic + 120 unit tests) and `CardImport` (macOS SwiftUI + AppKit shell producing `CardDock.app`).
 
 ```bash
 git clone https://github.com/teruhisa/carddock.git
