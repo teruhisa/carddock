@@ -2,9 +2,14 @@ name: CI
 
 on:
   push:
-    branches: [main, feature/card-import]
+    branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-and-test:
@@ -13,7 +18,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Show Swift version
         run: swift --version
@@ -21,23 +26,33 @@ jobs:
       - name: Run unit test suite
         run: swift test
 
-      - name: Build release .app bundle and verify signature
+      - name: Build universal release .app bundle and verify signature
+        env:
+          UNIVERSAL: "1"
         run: |
           ./scripts/make-app.sh
           test -f .build/CardDock.app/Contents/MacOS/CardDock
           test -f .build/CardDock.app/Contents/Info.plist
+          ARCHS="$(lipo -archs .build/CardDock.app/Contents/MacOS/CardDock)"
+          echo "Architectures: $ARCHS"
+          echo "$ARCHS" | grep -q "arm64"
+          echo "$ARCHS" | grep -q "x86_64"
           codesign --verify --deep --strict .build/CardDock.app
 
       - name: Package drag-to-Applications DMG
+        env:
+          SKIP_BUILD: "1"
         run: |
           chmod +x scripts/make-dmg.sh
           ./scripts/make-dmg.sh
+          ls -lh dist/
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: CardDock-macOS-DMG
           path: |
-            .build/CardDock-*.dmg
-            .build/SHA256SUMS.txt
+            dist/CardDock-*.dmg
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
           retention-days: 14

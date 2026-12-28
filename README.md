@@ -4,6 +4,7 @@
 
 **Plug in your SD card. Get a verified, editor-ready event folder in under 30 seconds — right from your Mac menu bar.**
 
+[![CI](https://github.com/teruhisa/carddock/actions/workflows/ci.yml/badge.svg)](https://github.com/teruhisa/carddock/actions/workflows/ci.yml)
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B%20Sonoma-111317?style=flat-square&logo=apple&logoColor=white)](#installation)
 [![Verified Copies](https://img.shields.io/badge/Transfer-Verified%20Copies-30D158?style=flat-square)](#safe-verified-offloads--backup-drive)
 [![Free & Open Source](https://img.shields.io/badge/Price-Free%20%26%20MIT-0A84FF?style=flat-square)](LICENSE)
