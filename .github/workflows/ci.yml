@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main, feature/card-import]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    name: Build & Test (macOS)
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Swift version
+        run: swift --version
+
+      - name: Run unit tests
+        run: swift test
+
+      - name: Build release .app bundle
+        run: ./scripts/make-app.sh
+
+      - name: Verify bundle structure
+        run: |
+          test -f .build/CardImport.app/Contents/MacOS/CardImport
+          test -f .build/CardImport.app/Contents/Info.plist
+          codesign --verify --deep --strict .build/CardImport.app
