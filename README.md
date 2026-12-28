@@ -5,9 +5,10 @@
 **Plug in your SD card. Get a verified, editor-ready event folder in under 30 seconds — right from your Mac menu bar.**
 
 [![CI](https://github.com/teruhisa/carddock/actions/workflows/ci.yml/badge.svg)](https://github.com/teruhisa/carddock/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/teruhisa/carddock?style=flat-square&label=Download&color=0A84FF)](https://github.com/teruhisa/carddock/releases/latest)
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B%20Sonoma-111317?style=flat-square&logo=apple&logoColor=white)](#installation)
 [![Verified Copies](https://img.shields.io/badge/Transfer-Verified%20Copies-30D158?style=flat-square)](#safe-verified-offloads--backup-drive)
-[![Free & Open Source](https://img.shields.io/badge/Price-Free%20%26%20MIT-0A84FF?style=flat-square)](LICENSE)
+[![Free & Open Source](https://img.shields.io/badge/Price-Free%20%26%20MIT-6E7681?style=flat-square)](LICENSE)
 
 [Features](#key-features) · [How It Works](#how-it-works) · [Supported Cameras](#supported-cameras--formats) · [Installation](#installation)
 
@@ -128,9 +129,11 @@ When you first launch **CardDock**, onboarding lets you select the exact cameras
 - **macOS 14.0 (Sonoma)** or later (Apple Silicon & Intel)
 
 ### Option 1: Download Pre-Built App (`.dmg`)
-1. Download the latest `CardDock-<version>-macos.dmg` from **GitHub Releases**.
+1. Download the latest `CardDock-<version>-macos.dmg` from **[GitHub Releases](https://github.com/teruhisa/carddock/releases/latest)** *(Universal binary for Apple Silicon & Intel)*.
 2. Open the `.dmg` and drag **CardDock** into your **Applications** folder.
 3. Launch **CardDock** — it will appear in your menu bar and guide you through choosing your cameras.
+
+> **Note for unsigned builds:** If macOS Gatekeeper warns that the app is from an unidentified developer, right-click **CardDock.app** in Applications → **Open** (or allow it in *System Settings → Privacy & Security*). Development builds are also available as artifacts on [GitHub Actions](https://github.com/teruhisa/carddock/actions/workflows/ci.yml).
 
 ### Option 2: Install via Homebrew Cask
 Once published to your tap:

@@ -45,12 +45,15 @@ jobs:
         run: ./scripts/make-app.sh
 
       - name: Sign with Apple Developer ID (when secrets are configured)
-        if: ${{ env.APPLE_CERTIFICATE_P12 != '' && env.APPLE_SIGNING_IDENTITY != '' }}
         env:
           APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
+          if [ -z "${APPLE_CERTIFICATE_P12:-}" ] || [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
+            echo "Developer ID signing secrets not configured; keeping ad-hoc signature."
+            exit 0
+          fi
           KEYCHAIN_PATH="$RUNNER_TEMP/signing.keychain-db"
           CERT_PATH="$RUNNER_TEMP/cert.p12"
           echo "$APPLE_CERTIFICATE_P12" | base64 --decode > "$CERT_PATH"
@@ -72,12 +75,15 @@ jobs:
           ./scripts/make-dmg.sh "${{ steps.version.outputs.version }}"
 
       - name: Notarize & staple DMG (when notary credentials are configured)
-        if: ${{ env.APPLE_NOTARY_APPLE_ID != '' && env.APPLE_NOTARY_TEAM_ID != '' && env.APPLE_NOTARY_PASSWORD != '' }}
         env:
           APPLE_NOTARY_APPLE_ID: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
           APPLE_NOTARY_TEAM_ID: ${{ secrets.APPLE_NOTARY_TEAM_ID }}
           APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
         run: |
+          if [ -z "${APPLE_NOTARY_APPLE_ID:-}" ] || [ -z "${APPLE_NOTARY_TEAM_ID:-}" ] || [ -z "${APPLE_NOTARY_PASSWORD:-}" ]; then
+            echo "Notarization secrets not configured; skipping notarization."
+            exit 0
+          fi
           DMG="dist/CardDock-${{ steps.version.outputs.version }}-macos.dmg"
           xcrun notarytool submit "$DMG" \
             --apple-id "$APPLE_NOTARY_APPLE_ID" \
