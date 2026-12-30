@@ -1,7 +1,7 @@
 import SwiftUI
 import CardImportCore
 
-/// Candidate A: Native macOS Sidebar Settings (680 × 470) with translucent left navigation rail
+/// Candidate A: Native macOS Sidebar Settings (710 × 470) with translucent left navigation rail
 /// and grouped inset cards on the right.
 struct SettingsView: View {
     @Bindable var app: AppController
@@ -12,11 +12,11 @@ struct SettingsView: View {
             Divider()
             detailPane
         }
-        .frame(width: 680, height: 470)
+        .frame(width: 710, height: 470)
         .onExitCommand { app.closeSettings() }
     }
 
-    // MARK: Left Sidebar (188 pt)
+    // MARK: Left Sidebar (206 pt)
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -50,7 +50,7 @@ struct SettingsView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
         }
-        .frame(width: 188)
+        .frame(width: 206)
         .frame(maxHeight: .infinity)
         .background(Color(nsColor: .underPageBackgroundColor))
     }
@@ -66,6 +66,7 @@ struct SettingsView: View {
                     .frame(width: 18)
                 Text(tab.title)
                     .font(.system(size: 13, weight: active ? .semibold : .medium))
+                    .lineLimit(1)
                 Spacer(minLength: 4)
                 if tab == .updates, app.availableRelease != nil {
                     Circle()
@@ -105,7 +106,7 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: Right Detail Pane (492 pt)
+    // MARK: Right Detail Pane (504 pt)
 
     private var detailPane: some View {
         ScrollView {
@@ -285,24 +286,27 @@ struct SettingsView: View {
                 Divider().padding(.leading, 12)
 
                 insetRow {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Folder layout")
-                            .font(.system(size: 12.5, weight: .medium))
-                        Text(layoutPreviewHint)
-                            .font(.system(size: 10.5, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 8)
-                    Picker("", selection: Binding(get: { app.preferences.folderLayout },
-                                                  set: { v in app.updatePreferences { $0.folderLayout = v } })) {
-                        ForEach(FolderLayoutPreset.allCases, id: \.self) { preset in
-                            Text(Fmt.folderLayout(preset)).tag(preset)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 10) {
+                            Text("Folder layout")
+                                .font(.system(size: 12.5, weight: .medium))
+                            Spacer(minLength: 8)
+                            Picker("", selection: Binding(get: { app.preferences.folderLayout },
+                                                          set: { v in app.updatePreferences { $0.folderLayout = v } })) {
+                                ForEach(FolderLayoutPreset.allCases, id: \.self) { preset in
+                                    Text(layoutOptionTitle(preset)).tag(preset)
+                                }
+                            }
+                            .labelsHidden()
+                            .controlSize(.small)
+                            .fixedSize()
                         }
+                        Text(layoutPreviewHint)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .labelsHidden()
-                    .controlSize(.small)
-                    .frame(maxWidth: 235)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
 
@@ -325,11 +329,19 @@ struct SettingsView: View {
         }
     }
 
+    private func layoutOptionTitle(_ preset: FolderLayoutPreset) -> String {
+        switch preset {
+        case .flatEvent: return "Flat Event"
+        case .yearGrouped: return "Grouped by Year"
+        case .splitRawJpg: return "Split RAW & JPG"
+        }
+    }
+
     private var layoutPreviewHint: String {
         switch app.preferences.folderLayout {
-        case .flatEvent: return "2026-11-14 Event/Photos & Videos"
-        case .yearGrouped: return "2026/2026-11-14 Event/Photos & Videos"
-        case .splitRawJpg: return "2026-11-14 Event/Photos/RAW, JPG & Videos"
+        case .flatEvent: return "2026-11-14 Event / Photos, Videos"
+        case .yearGrouped: return "2026 / 2026-11-14 Event / Photos, Videos"
+        case .splitRawJpg: return "2026-11-14 Event / Photos/RAW, JPG, Videos"
         }
     }
 

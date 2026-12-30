@@ -310,7 +310,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
 
     var preferredPopoverSize: NSSize {
         if needsOnboarding {
-            return NSSize(width: 460, height: 500)
+            return NSSize(width: 460, height: 536)
         }
         switch phase {
         case .idle:

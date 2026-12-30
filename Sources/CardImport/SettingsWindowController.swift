@@ -28,7 +28,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     }
 }
 
-/// Owns the standalone, non-transient macOS Settings window (680 × 470, Candidate A).
+/// Owns the standalone, non-transient macOS Settings window (710 × 470, Candidate A).
 @MainActor
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     private unowned let app: AppController
@@ -54,7 +54,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     private func ensureWindow() -> NSWindow {
         if let window { return window }
-        let size = NSSize(width: 680, height: 470)
+        let size = NSSize(width: 710, height: 470)
         let hosting = NSHostingController(rootView: SettingsView(app: app))
         let win = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
