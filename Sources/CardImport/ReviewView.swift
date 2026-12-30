@@ -646,17 +646,38 @@ struct ReviewView: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.14)))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.orange.opacity(0.32)))
             } else if model.photoOffset != 0 {
-                HStack(spacing: 5) {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
-                    Text("Shifting \(model.shiftVideoTimestamps ? "photos & videos" : "photos") by \(TimeOffsetAdvisor.format(model.photoOffset))\(model.anchor != nil ? " (anchored)" : "")")
-                        .lineLimit(1).truncationMode(.tail)
+                let hasPhotos = model.importItems.contains { $0.kind == .photo }
+                let hasVideos = model.importItems.contains { $0.kind == .video }
+                let offset = TimeOffsetAdvisor.format(model.photoOffset)
+                let anchored = model.anchor != nil ? " (anchored)" : ""
+                if hasPhotos && hasVideos && model.shiftVideoTimestamps {
+                    activeOffsetRow("Shifting photos & videos by \(offset)\(anchored)")
+                } else if hasPhotos {
+                    activeOffsetRow("Shifting photos by \(offset)\(anchored)")
+                } else if hasVideos && model.shiftVideoTimestamps {
+                    activeOffsetRow("Shifting videos by \(offset)\(anchored)")
+                } else {
+                    HStack(alignment: .top, spacing: 5) {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        Text("Offset set, but video shifting is off")
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
-                .font(.system(size: 11)).foregroundStyle(.secondary)
             } else {
                 Text("No time shift (camera clock kept)")
                     .font(.system(size: 11)).foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func activeOffsetRow(_ message: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
+            Text(message)
+                .lineLimit(1).truncationMode(.tail)
+        }
+        .font(.system(size: 11)).foregroundStyle(.secondary)
     }
 
     private var firstOffsetPhoto: MediaItem? {

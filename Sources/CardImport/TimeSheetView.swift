@@ -30,10 +30,7 @@ struct TimeSheetView: View {
                 zoneRow(at: ref.captureDate)
                 if !videos.isEmpty {
                     Toggle("Also adjust capture dates on \(Fmt.plural(videos.count, "selected video"))",
-                           isOn: Binding(get: { model.shiftVideoTimestamps }, set: { v in
-                               model.shiftVideoTimestamps = v
-                               app.updatePreferences { $0.shiftVideoTimestamps = v }
-                           }))
+                           isOn: $model.shiftVideoTimestamps)
                     .toggleStyle(.checkbox)
                     .font(.caption)
                 }
@@ -47,7 +44,10 @@ struct TimeSheetView: View {
                 Spacer()
                 Button("Cancel") { restore(); close() }
                     .keyboardShortcut(.cancelAction)
-                Button(model.photoOffset == 0 ? "Apply (off)" : "Apply \(TimeOffsetAdvisor.format(model.photoOffset))") { close() }
+                Button(model.photoOffset == 0 ? "Apply (off)" : "Apply \(TimeOffsetAdvisor.format(model.photoOffset))") {
+                    app.updatePreferences { $0.shiftVideoTimestamps = model.shiftVideoTimestamps }
+                    close()
+                }
                     .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             }
         }
@@ -58,6 +58,9 @@ struct TimeSheetView: View {
     }
 
     private var scopeCaption: String {
+        if photos.isEmpty && !videos.isEmpty && !model.shiftVideoTimestamps {
+            return "Turn on “Also adjust capture dates on selected videos” above to shift these videos."
+        }
         var targets: [String] = []
         if !photos.isEmpty { targets.append(Fmt.plural(photos.count, "selected photo")) }
         if !videos.isEmpty && model.shiftVideoTimestamps { targets.append(Fmt.plural(videos.count, "selected video")) }
@@ -257,7 +260,7 @@ struct TimeSheetView: View {
             .padding(.horizontal, 12).padding(.vertical, 10)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.green.opacity(0.12)))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.green))
-            .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
+            .onDrop(of: [.fileURL, .image], isTargeted: $dropTargeted) { providers in
                 handleDrop(providers, for: ref)
             }
         } else {
@@ -290,7 +293,7 @@ struct TimeSheetView: View {
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(
                 style: StrokeStyle(lineWidth: dropTargeted ? 2 : 1, dash: [4])
             ).foregroundStyle(dropTargeted ? Color.accentColor : Color.secondary.opacity(0.5)))
-            .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
+            .onDrop(of: [.fileURL, .image], isTargeted: $dropTargeted) { providers in
                 handleDrop(providers, for: ref)
             }
         }
@@ -313,14 +316,52 @@ struct TimeSheetView: View {
     }
 
     private func handleDrop(_ providers: [NSItemProvider], for ref: MediaItem) -> Bool {
-        guard let provider = providers.first(where: { $0.canLoadObject(ofClass: URL.self) }) else { return false }
-        _ = provider.loadObject(ofClass: URL.self) { url, _ in
-            guard let url else { return }
-            DispatchQueue.main.async {
-                applyLocalPhonePhoto(url, for: ref)
+        let fileURLType = UTType.fileURL.identifier
+        if let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(fileURLType) }) {
+            provider.loadItem(forTypeIdentifier: fileURLType, options: nil) { item, _ in
+                guard let url = Self.resolveDroppedURL(item) else { return }
+                Task { @MainActor in
+                    applyLocalPhonePhoto(url, for: ref)
+                }
             }
+            return true
         }
-        return true
+
+        let imageType = UTType.image.identifier
+        if let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(imageType) }) {
+            provider.loadFileRepresentation(forTypeIdentifier: imageType) { tempURL, _ in
+                guard let tempURL, let copiedURL = Self.copyDroppedImage(tempURL) else { return }
+                Task { @MainActor in
+                    applyLocalPhonePhoto(copiedURL, for: ref)
+                }
+            }
+            return true
+        }
+
+        return false
+    }
+
+    private nonisolated static func resolveDroppedURL(_ item: (any NSSecureCoding)?) -> URL? {
+        if let url = item as? URL { return url }
+        if let nsURL = item as? NSURL { return nsURL as URL }
+        if let data = item as? Data { return URL(dataRepresentation: data, relativeTo: nil) }
+        if let string = item as? String { return URL(string: string) }
+        return nil
+    }
+
+    private nonisolated static func copyDroppedImage(_ tempURL: URL) -> URL? {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("CardDock-Anchor-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            let name = tempURL.lastPathComponent.isEmpty ? "dropped-image" : tempURL.lastPathComponent
+            let dest = dir.appendingPathComponent(name)
+            try fm.copyItem(at: tempURL, to: dest)
+            return dest
+        } catch {
+            try? fm.removeItem(at: dir)
+            return nil
+        }
     }
 
     private func applyLocalPhonePhoto(_ url: URL, for ref: MediaItem) {
