@@ -19,12 +19,16 @@ struct PanelView: View {
                 ModalBackdrop { TimeSheetView(app: app, model: model) }
             }
         }
+        .background {
+            Button("") { app.openSettings() }
+                .keyboardShortcut(",", modifiers: .command)
+                .hidden()
+        }
     }
 
     /// Onboarding, IdleView (Compact Readiness Hub), and ReviewView (Split Studio) render their own tailored unified headers.
     private var showsStandardHeader: Bool {
         if app.needsOnboarding { return false }
-        if app.showingSettings { return true }
         switch app.phase {
         case .idle, .review: return false
         case .scanning, .copying, .done: return true
@@ -34,8 +38,6 @@ struct PanelView: View {
     @ViewBuilder private var content: some View {
         if app.needsOnboarding {
             OnboardingView(app: app)
-        } else if app.showingSettings {
-            SettingsView(app: app)
         } else {
             switch app.phase {
             case .idle:
@@ -84,13 +86,7 @@ struct HeaderView: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            if app.showingSettings {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Settings").fontWeight(.semibold)
-                    Text("CardDock preferences")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            } else if let card = app.currentCard {
+            if let card = app.currentCard {
                 Text(card.brand == .generic ? "CARD" : Fmt.brand(card.brand).uppercased())
                     .font(.system(size: 11, weight: .bold))
                     .kerning(0.5)
@@ -109,21 +105,11 @@ struct HeaderView: View {
                 }
             }
             Spacer()
-            if app.showingSettings {
-                Button { app.showingSettings = false } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 16))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.borderless)
-                .help("Close Settings")
-            } else {
-                Button { app.showingSettings.toggle() } label: { Image(systemName: "gearshape") }
-                    .buttonStyle(.borderless).help("Settings")
-                if app.currentCard != nil, !isCopying {
-                    Button { app.ejectCurrentCard() } label: { Image(systemName: "eject") }
-                        .buttonStyle(.borderless).help("Eject card")
-                }
+            Button { app.openSettings() } label: { Image(systemName: "gearshape") }
+                .buttonStyle(.borderless).help("Settings (⌘,)")
+            if app.currentCard != nil, !isCopying {
+                Button { app.ejectCurrentCard() } label: { Image(systemName: "eject") }
+                    .buttonStyle(.borderless).help("Eject card")
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
@@ -169,9 +155,9 @@ struct IdleView: View {
                 Button(hasError ? "Retry" : "Scan") { app.scanMountedVolumes() }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                Button { app.showingSettings = true } label: { Image(systemName: "gearshape") }
+                Button { app.openSettings() } label: { Image(systemName: "gearshape") }
                     .buttonStyle(.borderless)
-                    .help("Settings")
+                    .help("Settings (⌘,)")
             }
             .padding(.horizontal, 13).padding(.vertical, 10)
 
@@ -214,10 +200,15 @@ struct IdleView: View {
             Divider()
 
             // Subtle Footer Bar
-            HStack {
+            HStack(spacing: 10) {
                 Text(app.preferences.autoOpenPanel ? "Insert an SD card to begin" : "Auto-open is off")
                     .font(.system(size: 11)).foregroundStyle(.secondary)
                 Spacer()
+                Button("Settings…") { app.openSettings() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Text("·").font(.system(size: 11)).foregroundStyle(.tertiary)
                 Button("Quit") { app.quit() }
                     .buttonStyle(.plain)
                     .font(.system(size: 11, weight: .medium))
@@ -273,31 +264,38 @@ struct IdleView: View {
     }
 
     private var brandRow: some View {
-        HStack(spacing: 5) {
-            Text("Detecting:")
-                .font(.system(size: 11)).foregroundStyle(.secondary)
-            if enabledBrands.isEmpty {
-                Text("None")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.orange)
-            } else {
-                ForEach(enabledBrands.prefix(4), id: \.self) { brand in
-                    Text(brand == .generic ? "DCIM" : Fmt.brand(brand))
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.07)))
+        Button {
+            app.openSettings(tab: .cameras)
+        } label: {
+            HStack(spacing: 5) {
+                Text("Detecting:")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                if enabledBrands.isEmpty {
+                    Text("None")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.orange)
+                } else {
+                    ForEach(enabledBrands.prefix(4), id: \.self) { brand in
+                        Text(brand == .generic ? "DCIM" : Fmt.brand(brand))
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.07)))
+                    }
+                    if enabledBrands.count > 4 {
+                        Text("+\(enabledBrands.count - 4)")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                if enabledBrands.count > 4 {
-                    Text("+\(enabledBrands.count - 4)")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
+                Spacer(minLength: 4)
+                Text(app.preferences.autoOpenPanel ? "Auto-open" : "Manual")
+                    .font(.system(size: 10.5)).foregroundStyle(.tertiary)
             }
-            Spacer(minLength: 4)
-            Text(app.preferences.autoOpenPanel ? "Auto-open" : "Manual")
-                .font(.system(size: 10.5)).foregroundStyle(.tertiary)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .help("Click to edit detected camera brands in Settings")
     }
 
     private struct DestInfo {

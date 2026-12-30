@@ -45,7 +45,7 @@ enum Phase {
 @MainActor @Observable
 final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDelegate {
     var phase: Phase = .idle { didSet { syncPopoverSize() } }
-    var showingSettings = false { didSet { syncPopoverSize() } }
+    var selectedSettingsTab: SettingsTab = .cameras
     var preferences: Preferences { didSet { syncPopoverSize() } }
     var scanError: String? { didSet { syncPopoverSize() } }
     var importError: String?
@@ -64,6 +64,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     @ObservationIgnored private let ledger = CardLedger(fileURL: Storage.cardsURL)
     @ObservationIgnored private var coordinator: MountCoordinator!
     @ObservationIgnored private var statusItem: StatusItemController!
+    @ObservationIgnored private var settingsWindow: SettingsWindowController!
     @ObservationIgnored private let popover = NSPopover()
     @ObservationIgnored private var engine: ImportEngine?
     @ObservationIgnored private var pendingCard: MountedCard?
@@ -94,6 +95,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         coordinator = MountCoordinator(preferences: { [unowned self] in self.preferences },
                                        scanner: CardScanner(includeProxies: preferences.includeProxies),
                                        presenter: self)
+        settingsWindow = SettingsWindowController(app: self)
 
         popover.behavior = .transient
         popover.animates = true
@@ -139,6 +141,21 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
             $0.hasCompletedOnboarding = true
         }
         scanMountedVolumes()
+    }
+
+    func openSettings(tab: SettingsTab? = nil) {
+        if case .idle = phase { closePopover() }
+        settingsWindow.show(tab: tab)
+    }
+
+    func closeSettings() {
+        settingsWindow.close()
+    }
+
+    func rerunOnboarding() {
+        closeSettings()
+        updatePreferences { $0.hasCompletedOnboarding = false }
+        showPopover()
     }
 
     func scanMountedVolumes(excluding excludedURL: URL? = nil) {
@@ -198,7 +215,6 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
             pendingCard = card
             return
         }
-        showingSettings = false
         beginScan(card)
         if openPanel { showPopover() }
     }
@@ -296,9 +312,6 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         if needsOnboarding {
             return NSSize(width: 460, height: 500)
         }
-        if showingSettings {
-            return NSSize(width: 540, height: 660)
-        }
         switch phase {
         case .idle:
             let recentCount = idleRecentFolders.count
@@ -377,7 +390,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         updateItem.target = self
         menu.addItem(updateItem)
 
-        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettingsFromMenu(_:)), keyEquivalent: "")
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettingsFromMenu(_:)), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
 
@@ -391,19 +404,16 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     }
 
     @objc private func openFromMenu(_ sender: Any?) {
-        showingSettings = false
         showPopover()
     }
 
     @objc private func checkUpdatesFromMenu(_ sender: Any?) {
-        showingSettings = true
-        showPopover()
+        openSettings(tab: .updates)
         checkForUpdates(manual: true)
     }
 
     @objc private func openSettingsFromMenu(_ sender: Any?) {
-        showingSettings = true
-        showPopover()
+        openSettings()
     }
 
     @objc func quit() {

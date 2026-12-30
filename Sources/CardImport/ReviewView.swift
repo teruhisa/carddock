@@ -71,8 +71,8 @@ struct ReviewView: View {
             .frame(width: 310)
 
             HStack(spacing: 8) {
-                Button { app.showingSettings.toggle() } label: { Image(systemName: "gearshape") }
-                    .buttonStyle(.borderless).help("Settings")
+                Button { app.openSettings() } label: { Image(systemName: "gearshape") }
+                    .buttonStyle(.borderless).help("Settings (⌘,)")
                 Button { app.ejectCurrentCard() } label: { Image(systemName: "eject") }
                     .buttonStyle(.borderless).help("Eject card")
             }
