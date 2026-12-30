@@ -5,6 +5,7 @@ import CardImportCore
 /// and grouped inset cards on the right.
 struct SettingsView: View {
     @Bindable var app: AppController
+    @State private var draftGapHours: Double?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -233,7 +234,7 @@ struct SettingsView: View {
                     }
                     Spacer(minLength: 8)
                     Button("Choose…") {
-                        let start = app.preferences.destinationPath.map { URL(fileURLWithPath: $0) }
+                        let start = app.preferences.destinationPath.map { URL(fileURLWithPath: $0, isDirectory: true) }
                         if let url = app.chooseFolder(startingAt: start) {
                             app.setPrimaryDestination(url)
                         }
@@ -269,7 +270,7 @@ struct SettingsView: View {
                         .controlSize(.small)
                     }
                     Button(app.preferences.secondaryDestinationPath == nil ? "Add…" : "Change…") {
-                        let start = app.preferences.secondaryDestinationPath.map { URL(fileURLWithPath: $0) }
+                        let start = app.preferences.secondaryDestinationPath.map { URL(fileURLWithPath: $0, isDirectory: true) }
                         if let url = app.chooseFolder(startingAt: start) {
                             app.setSecondaryDestinationFromSettings(url)
                         }
@@ -357,12 +358,19 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
-                    Slider(value: Binding(get: { app.preferences.clusterGapHours },
-                                          set: { v in app.updatePreferences { $0.clusterGapHours = v } }),
-                           in: 6...168, step: 6)
+                    Slider(value: Binding(get: { draftGapHours ?? app.preferences.clusterGapHours },
+                                          set: { draftGapHours = $0 }),
+                           in: 6...168, step: 6) { editing in
+                        if !editing, let v = draftGapHours {
+                            draftGapHours = nil
+                            if v != app.preferences.clusterGapHours {
+                                app.updatePreferences { $0.clusterGapHours = v }
+                            }
+                        }
+                    }
                         .frame(width: 130)
                         .controlSize(.small)
-                    Text("\(Int(app.preferences.clusterGapHours)) h")
+                    Text("\(Int(draftGapHours ?? app.preferences.clusterGapHours)) h")
                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
                         .frame(width: 40, alignment: .trailing)
                 }
@@ -410,6 +418,17 @@ struct SettingsView: View {
             Text("Delete from card after import is always off by default and must be opted into per import.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        }
+        .onChange(of: app.preferences.clusterGapHours) { _, _ in
+            draftGapHours = nil
+        }
+        .onDisappear {
+            if let v = draftGapHours {
+                draftGapHours = nil
+                if v != app.preferences.clusterGapHours {
+                    app.updatePreferences { $0.clusterGapHours = v }
+                }
+            }
         }
     }
 

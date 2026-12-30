@@ -372,11 +372,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     }
 
     func chooseDefaultDestination() {
-        let currentURL = preferences.destinationPath.map { URL(fileURLWithPath: $0, isDirectory: true) }
-        var isDir: ObjCBool = false
-        let start = currentURL.flatMap {
-            FileManager.default.fileExists(atPath: $0.path, isDirectory: &isDir) && isDir.boolValue ? $0 : nil
-        }
+        let start = preferences.destinationPath.map { URL(fileURLWithPath: $0, isDirectory: true) }
         if let url = chooseFolder(startingAt: start) {
             setPrimaryDestination(url)
         }
@@ -579,7 +575,12 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         panel.allowsMultipleSelection = false
         panel.prompt = "Choose"
         panel.message = "Choose where event folders are created."
-        panel.directoryURL = startingAt
+        if let dir = startingAt {
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: dir.path, isDirectory: &isDir), isDir.boolValue {
+                panel.directoryURL = dir
+            }
+        }
         let previousBehavior = popover.behavior
         popover.behavior = .applicationDefined
         defer { popover.behavior = previousBehavior }
