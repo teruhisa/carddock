@@ -558,4 +558,58 @@ struct QARegressionTests {
         #expect(attrs[.creationDate] as? Date == expectedDate)
         #expect(attrs[.modificationDate] as? Date == expectedDate)
     }
+
+    @Test("QA-020 verifyDownloadedAsset succeeds on matching SHA-256 and fails closed on HTTP, missing entry, malformed/invalid UTF-8, or mismatch")
+    func verifyDownloadedAssetFailsClosed() throws {
+        let dir = try Fx.tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let fileName = "CardDock-1.2.0-macos.dmg"
+        let dmg = try Fx.file(dir, fileName, bytes: 4096, fill: 0x3C)
+        let actualHash = try Fx.sha256(dmg)
+
+        // Matching SHA-256 with 200 status succeeds.
+        let validSums = Data("\(actualHash)  \(fileName)\n".utf8)
+        try UpdateChecker.verifyDownloadedAsset(at: dmg, fileName: fileName,
+                                                checksumsData: validSums, statusCode: 200)
+
+        // Non-2xx checksums response fails closed with .http(statusCode).
+        #expect(throws: UpdateCheckError.http(500)) {
+            try UpdateChecker.verifyDownloadedAsset(at: dmg, fileName: fileName,
+                                                    checksumsData: validSums, statusCode: 500)
+        }
+        #expect(throws: UpdateCheckError.http(404)) {
+            try UpdateChecker.verifyDownloadedAsset(at: dmg, fileName: fileName,
+                                                    checksumsData: Data(), statusCode: 404)
+        }
+
+        // SHA256SUMS.txt omitting the target filename fails closed with .checksumMismatch.
+        let missingEntrySums = Data("\(actualHash)  CardDock-1.1.0-macos.dmg\n".utf8)
+        #expect(throws: UpdateCheckError.checksumMismatch) {
+            try UpdateChecker.verifyDownloadedAsset(at: dmg, fileName: fileName,
+                                                    checksumsData: missingEntrySums, statusCode: 200)
+        }
+
+        // Invalid UTF-8 bytes fail closed with .checksumMismatch.
+        let invalidUTF8 = Data([0xFF, 0xFE, 0xFD, 0x80])
+        #expect(throws: UpdateCheckError.checksumMismatch) {
+            try UpdateChecker.verifyDownloadedAsset(at: dmg, fileName: fileName,
+                                                    checksumsData: invalidUTF8, statusCode: 200)
+        }
+
+        // Malformed sums text (short/non-hex hash) fails closed with .checksumMismatch.
+        let malformedSums = Data("not-a-valid-sha256  \(fileName)\n".utf8)
+        #expect(throws: UpdateCheckError.checksumMismatch) {
+            try UpdateChecker.verifyDownloadedAsset(at: dmg, fileName: fileName,
+                                                    checksumsData: malformedSums, statusCode: 200)
+        }
+
+        // Different file hash fails closed with .checksumMismatch.
+        let wrongHash = String(repeating: actualHash.first == "a" ? "b" : "a", count: 64)
+        let mismatchSums = Data("\(wrongHash)  \(fileName)\n".utf8)
+        #expect(throws: UpdateCheckError.checksumMismatch) {
+            try UpdateChecker.verifyDownloadedAsset(at: dmg, fileName: fileName,
+                                                    checksumsData: mismatchSums, statusCode: 200)
+        }
+    }
 }

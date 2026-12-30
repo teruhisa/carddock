@@ -212,4 +212,20 @@ public struct UpdateChecker: Sendable {
         let actual = hasher.finalize().map { String(format: "%02x", $0) }.joined()
         return actual == expectedHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
+
+    /// Verifies a downloaded asset against a fetched `SHA256SUMS.txt` response, failing closed on
+    /// non-2xx HTTP status, invalid UTF-8, missing/malformed filename entry, or hash mismatch.
+    public static func verifyDownloadedAsset(at fileURL: URL, fileName: String,
+                                             checksumsData: Data, statusCode: Int) throws {
+        guard (200..<300).contains(statusCode) else {
+            throw UpdateCheckError.http(statusCode)
+        }
+        guard let sumsText = String(data: checksumsData, encoding: .utf8),
+              let expected = expectedSHA256(forFileName: fileName, inChecksumsText: sumsText) else {
+            throw UpdateCheckError.checksumMismatch
+        }
+        guard try verifyFile(fileURL, expectedSHA256: expected) else {
+            throw UpdateCheckError.checksumMismatch
+        }
+    }
 }

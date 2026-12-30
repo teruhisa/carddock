@@ -839,31 +839,39 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         updateTask = Task { [weak self] in
             do {
                 let (tempFile, response) = try await URLSession.shared.download(from: dmgURL)
+                var tempFileMoved = false
+                defer {
+                    if !tempFileMoved {
+                        try? FileManager.default.removeItem(at: tempFile)
+                    }
+                }
                 if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                     throw UpdateCheckError.http(http.statusCode)
                 }
+                guard !Task.isCancelled else { return }
 
                 let fileName = dmgURL.lastPathComponent
+
+                // Verify SHA-256 checksum against the release's SHA256SUMS.txt BEFORE moving into ~/Downloads.
+                if let sumsURL = release.checksumsURL {
+                    let (sumsData, sumsResp) = try await URLSession.shared.data(from: sumsURL)
+                    guard let sumsHTTP = sumsResp as? HTTPURLResponse else {
+                        throw UpdateCheckError.malformedResponse
+                    }
+                    try await Task.detached(priority: .userInitiated) {
+                        try UpdateChecker.verifyDownloadedAsset(at: tempFile, fileName: fileName,
+                                                                checksumsData: sumsData, statusCode: sumsHTTP.statusCode)
+                    }.value
+                }
+
+                guard !Task.isCancelled, let self else { return }
+
                 let destDir = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
                     ?? FileManager.default.temporaryDirectory
                 let destURL = ImportPlanner.uniqueDestination(for: destDir.appendingPathComponent(fileName))
                 try FileManager.default.moveItem(at: tempFile, to: destURL)
+                tempFileMoved = true
 
-                // Verify SHA-256 checksum against the release's SHA256SUMS.txt when available.
-                if let sumsURL = release.checksumsURL {
-                    let (sumsData, sumsResp) = try await URLSession.shared.data(from: sumsURL)
-                    if let http = sumsResp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                       let sumsText = String(data: sumsData, encoding: .utf8),
-                       let expected = UpdateChecker.expectedSHA256(forFileName: fileName, inChecksumsText: sumsText) {
-                        let valid = try UpdateChecker.verifyFile(destURL, expectedSHA256: expected)
-                        if !valid {
-                            try? FileManager.default.removeItem(at: destURL)
-                            throw UpdateCheckError.checksumMismatch
-                        }
-                    }
-                }
-
-                guard !Task.isCancelled, let self else { return }
                 self.updateState = .available(release)
                 NSWorkspace.shared.open(destURL)
             } catch {
