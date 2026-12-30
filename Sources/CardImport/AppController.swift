@@ -45,10 +45,13 @@ enum Phase {
 @MainActor @Observable
 final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDelegate {
     var phase: Phase = .idle { didSet { syncPopoverSize() } }
-    var selectedSettingsTab: SettingsTab = .cameras
+    var selectedSettingsTab: SettingsTab = .cameras {
+        didSet { if selectedSettingsTab != .folders { backupFolderError = nil } }
+    }
     var preferences: Preferences { didSet { syncPopoverSize() } }
     var scanError: String? { didSet { syncPopoverSize() } }
     var importError: String? { didSet { syncPopoverSize() } }
+    var backupFolderError: String?
     var currentRecord: CardRecord?
     var currentCard: MountedCard?
     var showTimeSheet = false
@@ -135,9 +138,16 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     var needsOnboarding: Bool { !preferences.hasCompletedOnboarding }
 
     func completeOnboarding(brands: Set<CameraBrand>, destination: URL?) {
+        backupFolderError = nil
         updatePreferences {
             $0.enabledBrands = brands
-            if let destination { $0.destinationPath = destination.path }
+            if let destination {
+                $0.destinationPath = destination.path
+                if let sec = $0.secondaryDestinationPath,
+                   Self.sameFolder(URL(fileURLWithPath: sec, isDirectory: true), destination) {
+                    $0.secondaryDestinationPath = nil
+                }
+            }
             $0.hasCompletedOnboarding = true
         }
         scanMountedVolumes()
@@ -149,6 +159,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     }
 
     func closeSettings() {
+        backupFolderError = nil
         settingsWindow.close()
     }
 
@@ -367,11 +378,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
             FileManager.default.fileExists(atPath: $0.path, isDirectory: &isDir) && isDir.boolValue ? $0 : nil
         }
         if let url = chooseFolder(startingAt: start) {
-            if case .review(let m) = phase {
-                setDestination(url, for: m)
-            } else {
-                updatePreferences { $0.destinationPath = url.path }
-            }
+            setPrimaryDestination(url)
         }
         showPopover()
     }
@@ -430,16 +437,71 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
 
     // MARK: Preferences
 
+    private static let sameBackupFolderMessage = "Backup drive must be a different folder from your primary destination."
+
+    private static func sameFolder(_ a: URL, _ b: URL) -> Bool {
+        a.resolvingSymlinksInPath().standardizedFileURL.path == b.resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
+    func setPrimaryDestination(_ url: URL) {
+        if case .review(let model) = phase {
+            setDestination(url, for: model)
+            return
+        }
+        backupFolderError = nil
+        updatePreferences {
+            $0.destinationPath = url.path
+            if let sec = $0.secondaryDestinationPath,
+               Self.sameFolder(URL(fileURLWithPath: sec, isDirectory: true), url) {
+                $0.secondaryDestinationPath = nil
+            }
+        }
+    }
+
     func setDestination(_ url: URL, for model: ImportSessionModel) {
         model.destination = url
         importError = nil
-        updatePreferences { $0.destinationPath = url.path }
+        backupFolderError = nil
+        let conflictsWithPref = preferences.secondaryDestinationPath.map {
+            Self.sameFolder(URL(fileURLWithPath: $0, isDirectory: true), url)
+        } ?? false
+        if conflictsWithPref || model.secondaryDestination.map({ Self.sameFolder($0, url) }) == true {
+            model.secondaryDestination = nil
+        }
+        updatePreferences {
+            $0.destinationPath = url.path
+            if conflictsWithPref { $0.secondaryDestinationPath = nil }
+        }
         refreshAlreadyImported(for: model, destination: url)
     }
 
     func setSecondaryDestination(_ url: URL?, for model: ImportSessionModel) {
+        if let url,
+           let primary = model.destination ?? preferences.destinationPath.map({ URL(fileURLWithPath: $0, isDirectory: true) }),
+           Self.sameFolder(url, primary) {
+            importError = Self.sameBackupFolderMessage
+            return
+        }
         model.secondaryDestination = url
         importError = nil
+        backupFolderError = nil
+        updatePreferences { $0.secondaryDestinationPath = url?.path }
+    }
+
+    func setSecondaryDestinationFromSettings(_ url: URL?) {
+        let primary: URL? = {
+            if case .review(let model) = phase, let dest = model.destination { return dest }
+            return preferences.destinationPath.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        }()
+        if let url, let primary, Self.sameFolder(url, primary) {
+            backupFolderError = Self.sameBackupFolderMessage
+            return
+        }
+        backupFolderError = nil
+        if case .review(let model) = phase {
+            model.secondaryDestination = url
+            importError = nil
+        }
         updatePreferences { $0.secondaryDestinationPath = url?.path }
     }
 

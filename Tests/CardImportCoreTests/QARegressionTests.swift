@@ -612,4 +612,127 @@ struct QARegressionTests {
                                                     checksumsData: mismatchSums, statusCode: 200)
         }
     }
+
+    @MainActor
+    @Test("QA-021 same-volume primary and backup require 2x space in ImportEngine and ImportSessionModel")
+    func sameVolumeDualDestinationRequiresDoubleSpace() async throws {
+        let fm = FileManager.default
+        let card = try Fx.tempDir()
+        let primary = try Fx.tempDir()
+        let backup = try Fx.tempDir()
+        defer {
+            try? fm.removeItem(at: card)
+            try? fm.removeItem(at: primary)
+            try? fm.removeItem(at: backup)
+        }
+
+        #expect(SpaceChecker.sharesVolume(primary, backup) == true)
+        #expect(SpaceChecker.sharesVolume(primary, URL(fileURLWithPath: "/nonexistent/qa021-\(UUID().uuidString)")) == false)
+
+        let t = Fx.date("2026-11-17 13:10:00")
+        try Fx.file(card, "DCIM/100MSDCF/DSC00001.JPG", bytes: 1000, mtime: t)
+        let items = try CardScanner(metadata: FixedReader(map: [:])).scan(volumeRoot: card)
+        #expect(items.count == 1)
+        #expect(ImportPlanner.requiredBytes(items) == 1000)
+
+        let expectedShort = SpaceChecker.needed(2000) - 1500
+        let req = ImportRequest(
+            items: items,
+            destinationRoot: primary,
+            secondaryDestinationRoot: backup,
+            eventName: "Same Volume Backup",
+            calendar: Fx.utcCal
+        )
+        await #expect(throws: ImportError.insufficientBackupSpace(shortBy: expectedShort)) {
+            _ = try await ImportEngine(availableBytes: { _ in 1500 }).run(req)
+        }
+        #expect(try fm.contentsOfDirectory(atPath: primary.path).isEmpty)
+        #expect(try fm.contentsOfDirectory(atPath: backup.path).isEmpty)
+
+        var prefs = Fx.prefs(destination: primary.path)
+        prefs.secondaryDestinationPath = backup.path
+        let model = ImportSessionModel(
+            card: Fx.card,
+            items: items,
+            record: nil,
+            preferences: prefs,
+            alreadyImported: [],
+            now: Fx.date("2026-11-17 15:00:00"),
+            calendar: Fx.utcCal,
+            availableBytes: { _ in 1500 },
+            listFolders: { _ in [] }
+        )
+        model.eventName = "Same Volume Backup"
+        #expect(model.activeSecondaryDestination == backup)
+        #expect(model.block == .insufficientBackupSpace(shortBy: expectedShort))
+        #expect(model.canImport == false)
+        #expect(throws: ImportError.insufficientBackupSpace(shortBy: expectedShort)) {
+            _ = try model.makeRequest()
+        }
+
+        // Exact 2x needed space unblocks the same-volume dual-destination import.
+        let modelEnough = ImportSessionModel(
+            card: Fx.card,
+            items: items,
+            record: nil,
+            preferences: prefs,
+            alreadyImported: [],
+            now: Fx.date("2026-11-17 15:00:00"),
+            calendar: Fx.utcCal,
+            availableBytes: { _ in SpaceChecker.needed(2000) },
+            listFolders: { _ in [] }
+        )
+        modelEnough.eventName = "Same Volume Backup"
+        #expect(modelEnough.block == nil)
+        #expect(modelEnough.canImport == true)
+    }
+
+    @MainActor
+    @Test("QA-021 symlink alias between primary and backup resolves to activeSecondaryDestination == nil")
+    func symlinkAliasSecondaryDestinationIgnored() async throws {
+        let fm = FileManager.default
+        let card = try Fx.tempDir()
+        let folderName = "qa021-symlink-\(UUID().uuidString)"
+        let privateURL = URL(fileURLWithPath: "/private/tmp/\(folderName)", isDirectory: true)
+        let tmpAliasURL = URL(fileURLWithPath: "/tmp/\(folderName)", isDirectory: true)
+        try fm.createDirectory(at: privateURL, withIntermediateDirectories: true)
+        defer {
+            try? fm.removeItem(at: card)
+            try? fm.removeItem(at: privateURL)
+        }
+
+        let t = Fx.date("2026-11-17 13:10:00")
+        try Fx.file(card, "DCIM/100MSDCF/DSC00001.JPG", bytes: 1000, mtime: t)
+        let items = try CardScanner(metadata: FixedReader(map: [:])).scan(volumeRoot: card)
+
+        var prefs = Fx.prefs(destination: tmpAliasURL.path)
+        prefs.secondaryDestinationPath = privateURL.path
+        let model = ImportSessionModel(
+            card: Fx.card,
+            items: items,
+            record: nil,
+            preferences: prefs,
+            alreadyImported: [],
+            now: Fx.date("2026-11-17 15:00:00"),
+            calendar: Fx.utcCal,
+            availableBytes: { _ in 1500 },
+            listFolders: { _ in [] }
+        )
+        model.eventName = "Symlink Check"
+        #expect(model.activeSecondaryDestination == nil)
+        #expect(model.secondaryDestinationAvailableBytes == nil)
+        #expect(model.block == nil)
+
+        // ImportEngine also normalizes symlinks and treats the alias as a single destination (1x space).
+        let req = ImportRequest(
+            items: items,
+            destinationRoot: tmpAliasURL,
+            secondaryDestinationRoot: privateURL,
+            eventName: "Symlink Check",
+            calendar: Fx.utcCal
+        )
+        let res = try await ImportEngine(availableBytes: { _ in 1500 }).run(req)
+        #expect(res.secondaryEventFolder == nil)
+        #expect(res.importedItemIDs.count == 1)
+    }
 }

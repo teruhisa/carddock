@@ -127,17 +127,26 @@ public final class ImportEngine: @unchecked Sendable {
                                                          calendar: request.calendar)
         }
         let total = ImportPlanner.requiredBytes(items)
-        if case let .insufficient(short) = SpaceChecker.check(required: total, available: try availableBytes(request.destinationRoot)) {
+        let primaryAvail = try availableBytes(request.destinationRoot)
+        if case let .insufficient(short) = SpaceChecker.check(required: total, available: primaryAvail) {
             throw ImportError.insufficientSpace(shortBy: short)
         }
 
         let activeSecondary: URL? = {
             guard let sec = request.secondaryDestinationRoot,
-                  sec.standardizedFileURL.path != request.destinationRoot.standardizedFileURL.path else { return nil }
+                  sec.resolvingSymlinksInPath().standardizedFileURL.path != request.destinationRoot.resolvingSymlinksInPath().standardizedFileURL.path else {
+                return nil
+            }
             return sec
         }()
         if let sec = activeSecondary {
-            if case let .insufficient(short) = SpaceChecker.check(required: total, available: try availableBytes(sec)) {
+            let secAvail = try availableBytes(sec)
+            if case let .insufficient(short) = SpaceChecker.check(required: total, available: secAvail) {
+                throw ImportError.insufficientBackupSpace(shortBy: short)
+            }
+            if SpaceChecker.sharesVolume(request.destinationRoot, sec),
+               abs(primaryAvail - secAvail) <= (1 << 20),
+               case let .insufficient(short) = SpaceChecker.check(required: total * 2, available: min(primaryAvail, secAvail)) {
                 throw ImportError.insufficientBackupSpace(shortBy: short)
             }
         }

@@ -163,4 +163,16 @@ public enum SpaceChecker {
         if let plain = v.volumeAvailableCapacity { return Int64(plain) }
         throw CocoaError(.fileReadUnknown)
     }
+
+    public static func sharesVolume(_ a: URL, _ b: URL) -> Bool {
+        let ra = a.resolvingSymlinksInPath().standardizedFileURL
+        let rb = b.resolvingSymlinksInPath().standardizedFileURL
+        guard let va = try? ra.resourceValues(forKeys: [.volumeIdentifierKey, .isDirectoryKey]),
+              let vb = try? rb.resourceValues(forKeys: [.volumeIdentifierKey, .isDirectoryKey]),
+              va.isDirectory == true, vb.isDirectory == true,
+              let idA = va.volumeIdentifier, let idB = vb.volumeIdentifier else {
+            return false
+        }
+        return idA.isEqual(idB)
+    }
 }

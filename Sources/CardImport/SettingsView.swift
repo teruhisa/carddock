@@ -235,11 +235,7 @@ struct SettingsView: View {
                     Button("Choose…") {
                         let start = app.preferences.destinationPath.map { URL(fileURLWithPath: $0) }
                         if let url = app.chooseFolder(startingAt: start) {
-                            if case .review(let m) = app.phase {
-                                app.setDestination(url, for: m)
-                            } else {
-                                app.updatePreferences { $0.destinationPath = url.path }
-                            }
+                            app.setPrimaryDestination(url)
                         }
                         app.openSettings(tab: .folders)
                     }
@@ -257,26 +253,25 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
+                        if let error = app.backupFolderError {
+                            Text(error)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 2)
+                        }
                     }
                     Spacer(minLength: 8)
                     if app.preferences.secondaryDestinationPath != nil {
                         Button("Clear") {
-                            if case .review(let m) = app.phase {
-                                app.setSecondaryDestination(nil, for: m)
-                            } else {
-                                app.updatePreferences { $0.secondaryDestinationPath = nil }
-                            }
+                            app.setSecondaryDestinationFromSettings(nil)
                         }
                         .controlSize(.small)
                     }
                     Button(app.preferences.secondaryDestinationPath == nil ? "Add…" : "Change…") {
                         let start = app.preferences.secondaryDestinationPath.map { URL(fileURLWithPath: $0) }
                         if let url = app.chooseFolder(startingAt: start) {
-                            if case .review(let m) = app.phase {
-                                app.setSecondaryDestination(url, for: m)
-                            } else {
-                                app.updatePreferences { $0.secondaryDestinationPath = url.path }
-                            }
+                            app.setSecondaryDestinationFromSettings(url)
                         }
                         app.openSettings(tab: .folders)
                     }

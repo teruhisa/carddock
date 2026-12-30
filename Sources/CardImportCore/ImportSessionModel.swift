@@ -187,7 +187,10 @@ public struct TimeAnchor: Equatable, Sendable {
 
     public var activeSecondaryDestination: URL? {
         guard let sec = secondaryDestination else { return nil }
-        if let dest = destination, sec.standardizedFileURL.path == dest.standardizedFileURL.path { return nil }
+        if let dest = destination,
+           sec.resolvingSymlinksInPath().standardizedFileURL.path == dest.resolvingSymlinksInPath().standardizedFileURL.path {
+            return nil
+        }
         return sec
     }
 
@@ -209,14 +212,22 @@ public struct TimeAnchor: Equatable, Sendable {
         guard let destination else { return .noDestination }
         if existingFolderName == nil, ImportPlanner.sanitize(eventName).isEmpty { return .missingEventName }
         let required = ImportPlanner.requiredBytes(list)
-        if let free = availableBytes(destination),
-           case let .insufficient(short) = SpaceChecker.check(required: required, available: free) {
+        let primaryFree = availableBytes(destination)
+        if let primaryFree,
+           case let .insufficient(short) = SpaceChecker.check(required: required, available: primaryFree) {
             return .insufficientSpace(shortBy: short)
         }
         if let sec = activeSecondaryDestination,
-           let free = availableBytes(sec),
-           case let .insufficient(short) = SpaceChecker.check(required: required, available: free) {
-            return .insufficientBackupSpace(shortBy: short)
+           let secFree = availableBytes(sec) {
+            if case let .insufficient(short) = SpaceChecker.check(required: required, available: secFree) {
+                return .insufficientBackupSpace(shortBy: short)
+            }
+            if let primaryFree,
+               SpaceChecker.sharesVolume(destination, sec),
+               abs(primaryFree - secFree) <= (1 << 20),
+               case let .insufficient(short) = SpaceChecker.check(required: required * 2, available: min(primaryFree, secFree)) {
+                return .insufficientBackupSpace(shortBy: short)
+            }
         }
         return nil
     }
