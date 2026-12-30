@@ -48,7 +48,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
     var selectedSettingsTab: SettingsTab = .cameras
     var preferences: Preferences { didSet { syncPopoverSize() } }
     var scanError: String? { didSet { syncPopoverSize() } }
-    var importError: String?
+    var importError: String? { didSet { syncPopoverSize() } }
     var currentRecord: CardRecord?
     var currentCard: MountedCard?
     var showTimeSheet = false
@@ -326,8 +326,16 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
             return NSSize(width: 680, height: 580)
         case .copying:
             return NSSize(width: 460, height: 310)
-        case .done:
-            return NSSize(width: 420, height: 290)
+        case .done(let state):
+            let r = state.result
+            var height: CGFloat = 280
+            if r.secondaryEventFolder != nil { height += 22 }
+            if !r.failed.isEmpty { height += 48 }
+            if !r.timeShiftFailures.isEmpty { height += 22 }
+            if !r.deletedFromCard.isEmpty { height += 20 }
+            if state.ejected { height += 20 }
+            if importError != nil { height += 24 }
+            return NSSize(width: 430, height: min(height, 430))
         }
     }
 

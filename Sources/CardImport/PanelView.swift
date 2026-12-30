@@ -481,50 +481,84 @@ struct DoneView: View {
     var body: some View {
         let r = state.result
         let ok = !r.cancelled && r.failed.isEmpty
-        VStack(spacing: 9) {
-            Spacer(minLength: 0)
-            ZStack {
-                Circle().fill((ok ? Color.green : Color.orange).opacity(0.15)).frame(width: 42, height: 42)
-                Image(systemName: ok ? "checkmark" : "exclamationmark").font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(ok ? Color.green : Color.orange)
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 9) {
+                    ZStack {
+                        Circle().fill((ok ? Color.green : Color.orange).opacity(0.15)).frame(width: 42, height: 42)
+                        Image(systemName: ok ? "checkmark" : "exclamationmark").font(.system(size: 20, weight: .bold))
+                            .foregroundStyle(ok ? Color.green : Color.orange)
+                    }
+                    Text(r.cancelled ? "Import cancelled" : ok ? "Import complete" : "Import finished with problems")
+                        .font(.system(size: 15, weight: .semibold))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    let summary = "\(Fmt.plural(r.importedItemIDs.count, "file")) · \(Fmt.plural(r.photoCount, "photo")), \(Fmt.plural(r.videoCount, "video"))"
+                    Text(r.importedItemIDs.isEmpty ? summary : "\(summary) · verified")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(r.eventFolder.path)
+                        .font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    if let backup = r.secondaryEventFolder {
+                        Text("Backup: \(backup.path)")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle).multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
+                    if !r.failed.isEmpty {
+                        Text("\(Fmt.plural(r.failed.count, "file")) failed verification and \(r.failed.count == 1 ? "stays" : "stay") on the card:\n" +
+                             r.failed.prefix(5).map(\.lastPathComponent).joined(separator: ", "))
+                            .font(.caption).foregroundStyle(.red).multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !r.timeShiftFailures.isEmpty {
+                        Text("Timestamp could not be written to \(Fmt.plural(r.timeShiftFailures.count, "file")).")
+                            .font(.caption).foregroundStyle(.orange).multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !r.deletedFromCard.isEmpty {
+                        Text("Deleted \(Fmt.plural(r.deletedFromCard.count, "verified file")) from the card.")
+                            .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if state.ejected {
+                        Text("Card ejected. You can remove it now.")
+                            .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let e = app.importError {
+                        Text(e)
+                            .font(.caption).foregroundStyle(.red).multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .frame(maxWidth: .infinity)
             }
-            Text(r.cancelled ? "Import cancelled" : ok ? "Import complete" : "Import finished with problems")
-                .font(.system(size: 15, weight: .semibold))
-            let summary = "\(Fmt.plural(r.importedItemIDs.count, "file")) · \(Fmt.plural(r.photoCount, "photo")), \(Fmt.plural(r.videoCount, "video"))"
-            Text(r.importedItemIDs.isEmpty ? summary : "\(summary) · verified")
-                .font(.callout).foregroundStyle(.secondary)
-            Text(r.eventFolder.path)
-                .font(.caption).foregroundStyle(.secondary)
-                .lineLimit(2).truncationMode(.middle).multilineTextAlignment(.center)
-                .textSelection(.enabled)
-            if let backup = r.secondaryEventFolder {
-                Text("Backup: \(backup.path)")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .lineLimit(1).truncationMode(.middle).multilineTextAlignment(.center)
-                    .textSelection(.enabled)
-            }
-            if !r.failed.isEmpty {
-                Text("\(Fmt.plural(r.failed.count, "file")) failed verification and \(r.failed.count == 1 ? "stays" : "stay") on the card:\n" +
-                     r.failed.prefix(5).map(\.lastPathComponent).joined(separator: ", "))
-                    .font(.caption).foregroundStyle(.red).multilineTextAlignment(.center)
-            }
-            if !r.timeShiftFailures.isEmpty {
-                Text("Photo time could not be written to \(Fmt.plural(r.timeShiftFailures.count, "file")).")
-                    .font(.caption).foregroundStyle(.orange)
-            }
-            if !r.deletedFromCard.isEmpty {
-                Text("Deleted \(Fmt.plural(r.deletedFromCard.count, "verified file")) from the card.").font(.caption).foregroundStyle(.secondary)
-            }
-            if state.ejected { Text("Card ejected. You can remove it now.").font(.caption).foregroundStyle(.secondary) }
-            if let e = app.importError { Text(e).font(.caption).foregroundStyle(.red) }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            Divider()
+
             HStack(spacing: 8) {
                 Button("Show in Finder") { app.showInFinder(r.eventFolder) }
-                Button("Done") { app.dismissDone() }.keyboardShortcut(.defaultAction)
+                if let backup = r.secondaryEventFolder {
+                    Button("Show Backup") { app.showInFinder(backup) }
+                }
+                Spacer(minLength: 0)
+                Button("Done") { app.dismissDone() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
             }
-            .padding(.top, 4)
-            Spacer(minLength: 0)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Color.primary.opacity(0.03))
         }
-        .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
