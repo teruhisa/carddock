@@ -244,7 +244,8 @@ public struct TimeAnchor: Equatable, Sendable {
         case nil: break
         }
         let list = importItems
-        let utc: Int? = (photoOffset != 0) ? list.first.map { targetTimeZone.secondsFromGMT(for: $0.captureDate) } : nil
+        let utcReference = list.first(where: { $0.kind == .photo }) ?? list.first
+        let utc: Int? = (photoOffset != 0) ? utcReference.map { targetTimeZone.secondsFromGMT(for: $0.captureDate) } : nil
         let existing = existingFolderName
         return ImportRequest(items: list, destinationRoot: destination!,
                              secondaryDestinationRoot: activeSecondaryDestination,

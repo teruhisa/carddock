@@ -735,4 +735,44 @@ struct QARegressionTests {
         #expect(res.secondaryEventFolder == nil)
         #expect(res.importedItemIDs.count == 1)
     }
+
+    @MainActor
+    @Test("QA-024 makeRequest bases newUTCOffsetSeconds on first photo across DST boundaries and falls back to first item for video-only selection")
+    func makeRequestUTCOffsetUsesFirstPhotoAcrossDST() throws {
+        // Earlier summer video in PDT (-07:00 = -25200) and later winter photo in PST (-08:00 = -28800),
+        // with camera left on Tokyo (+09:00 = +32400).
+        let summerVideo = Fx.item("v1.MP4", .video, "2026-07-15 18:00:00")
+        let winterPhoto = Fx.item("p1.JPG", .photo, "2026-11-15 18:00:00", offset: 9 * 3600)
+
+        let model = ImportSessionModel(
+            card: Fx.card,
+            items: [summerVideo, winterPhoto],
+            record: nil,
+            preferences: Fx.prefs(),
+            alreadyImported: [],
+            now: Fx.date("2026-11-16 12:00:00"),
+            calendar: Fx.utcCal,
+            macTimeZone: Fx.losAngeles,
+            cameraReadTimeZone: Fx.utc,
+            availableBytes: { _ in 1 << 40 },
+            listFolders: { _ in [] }
+        )
+        model.mode = .all
+        model.eventName = "Cross DST"
+
+        let suggested = try #require(model.suggestedOffset)
+        #expect(suggested == -28800 - 32400)
+        model.setManualOffset(suggested)
+
+        // Mixed selection: video is first in importItems, but newUTCOffsetSeconds uses the first photo (PST -08:00).
+        let mixedReq = try model.makeRequest()
+        #expect(mixedReq.items.map(\.id) == ["v1.MP4", "p1.JPG"])
+        #expect(mixedReq.newUTCOffsetSeconds == -28800)
+
+        // Video-only selection: falls back to list.first (summer video, PDT -07:00).
+        model.filter = .videos
+        let videoOnlyReq = try model.makeRequest()
+        #expect(videoOnlyReq.items.map(\.id) == ["v1.MP4"])
+        #expect(videoOnlyReq.newUTCOffsetSeconds == -25200)
+    }
 }

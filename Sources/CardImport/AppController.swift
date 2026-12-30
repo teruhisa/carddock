@@ -139,6 +139,10 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
 
     func completeOnboarding(brands: Set<CameraBrand>, destination: URL?) {
         backupFolderError = nil
+        let brandsChanged = preferences.enabledBrands != brands
+        let wasIdle: Bool
+        if case .idle = phase { wasIdle = true } else { wasIdle = false }
+
         updatePreferences {
             $0.enabledBrands = brands
             if let destination {
@@ -150,7 +154,30 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
             }
             $0.hasCompletedOnboarding = true
         }
-        scanMountedVolumes()
+
+        let activeCard: MountedCard? = switch phase {
+        case .scanning(let card): card
+        case .review(let model): model.card
+        default: nil
+        }
+
+        if let activeCard, !CardGate.accept(brand: activeCard.brand, enabled: brands) {
+            coordinator.volumeDidUnmount(url: activeCard.volumeURL)
+            if case .idle = phase {
+                // Already transitioned to idle via coordinator -> cardRemoved -> setBadge(false).
+            } else {
+                cardRemoved(volumeURL: activeCard.volumeURL)
+                statusItem.setBadge(false)
+            }
+            currentRecord = nil
+            importError = nil
+            scanMountedVolumes()
+        } else if case .review(let model) = phase, let destination,
+                  model.destination.map({ !Self.sameFolder($0, destination) }) ?? true {
+            setDestination(destination, for: model)
+        } else if case .idle = phase, !wasIdle || !brandsChanged {
+            scanMountedVolumes()
+        }
     }
 
     func openSettings(tab: SettingsTab? = nil) {
@@ -524,7 +551,7 @@ final class AppController: NSObject, PanelPresenting, UNUserNotificationCenterDe
         try? prefsStore.save(preferences)
         if before.launchAtLogin != preferences.launchAtLogin { applyLaunchAtLogin() }
 
-        if before.enabledBrands != preferences.enabledBrands, case .idle = phase {
+        if !needsOnboarding, before.enabledBrands != preferences.enabledBrands, case .idle = phase {
             scanMountedVolumes()
         }
 
