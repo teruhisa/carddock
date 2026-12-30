@@ -461,4 +461,101 @@ struct QARegressionTests {
         #expect(model.existingFolders.isEmpty)
         #expect(model.target == .newEvent)
     }
+
+    private func makeBox(_ type: String, payload: Data) -> Data {
+        let total = UInt32(8 + payload.count)
+        var d = Data()
+        d.append(contentsOf: [UInt8((total >> 24) & 0xFF), UInt8((total >> 16) & 0xFF),
+                              UInt8((total >> 8) & 0xFF), UInt8(total & 0xFF)])
+        d.append(Data(type.utf8))
+        d.append(payload)
+        return d
+    }
+
+    private func be32(_ v: UInt32) -> Data {
+        Data([UInt8((v >> 24) & 0xFF), UInt8((v >> 16) & 0xFF), UInt8((v >> 8) & 0xFF), UInt8(v & 0xFF)])
+    }
+
+    @Test("QA-019 protected (0444) JPEG imported via ImportEngine shifts destination EXIF and leaves card untouched")
+    func protectedJPEGImportsAndShiftsCleanly() async throws {
+        let fm = FileManager.default
+        let card = try Fx.tempDir()
+        let dest = try Fx.tempDir()
+        let cardPhoto = card.appendingPathComponent("DCIM/100MSDCF/DSC00001.JPG")
+        try Fx.image(at: cardPhoto, type: .jpeg, dateTimeOriginal: "2026:11:17 13:10:00", offsetTime: "-08:00")
+        let cardBytesBefore = try Data(contentsOf: cardPhoto)
+
+        try fm.setAttributes([.posixPermissions: 0o444], ofItemAtPath: cardPhoto.path)
+        defer {
+            try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: cardPhoto.path)
+            try? fm.removeItem(at: card)
+            try? fm.removeItem(at: dest)
+        }
+
+        let items = try CardScanner(metadata: ImageIOMetadataReader(timeZone: Fx.utc)).scan(volumeRoot: card)
+        #expect(items.count == 1)
+
+        let req = ImportRequest(
+            items: items,
+            destinationRoot: dest,
+            eventName: "Protected Shots",
+            photoOffset: 3600,
+            newUTCOffsetSeconds: 9 * 3600,
+            calendar: Fx.utcCal
+        )
+        let res = try await ImportEngine(availableBytes: { _ in 1 << 40 }).run(req)
+
+        #expect(res.failed.isEmpty)
+        #expect(res.timeShiftFailures.isEmpty)
+        #expect(res.importedItemIDs == ["DCIM/100MSDCF/DSC00001.JPG"])
+
+        let copiedPhoto = res.eventFolder.appendingPathComponent("Photos/DSC00001.JPG")
+        defer { try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: copiedPhoto.path) }
+
+        let shifted = try Fx.exifDates(copiedPhoto, hint: .jpeg)
+        #expect(shifted.original == "2026:11:17 14:10:00")
+        #expect(shifted.digitized == "2026:11:17 14:10:00")
+        #expect(shifted.offsetOriginal == "+09:00")
+
+        // Card original must remain read-only (0444) and byte-identical (R46).
+        let cardPerms = (try fm.attributesOfItem(atPath: cardPhoto.path)[.posixPermissions] as? NSNumber)?.intValue
+        #expect(cardPerms.map { $0 & 0o777 } == 0o444)
+        #expect(try Data(contentsOf: cardPhoto) == cardBytesBefore)
+    }
+
+    @Test("QA-019 protected (0444) MP4 shifted via VideoTimestampWriter patches mvhd atoms and file dates")
+    func protectedMP4PatchesContainerAndFileDates() throws {
+        let fm = FileManager.default
+        let dir = try Fx.tempDir()
+        let mp4 = dir.appendingPathComponent("C0001.MP4")
+        let baseDate = Fx.date("2026-11-17 13:10:00")
+        let qtBase = UInt32(VideoTimestampWriter.quickTimeSeconds(for: baseDate))
+
+        let ftyp = makeBox("ftyp", payload: Data("isom\0\0\0\0isom".utf8))
+        let mvhdPayload = Data([0, 0, 0, 0]) + be32(qtBase) + be32(qtBase) + Data(repeating: 0, count: 16)
+        let moov = makeBox("moov", payload: makeBox("mvhd", payload: mvhdPayload))
+        let content = ftyp + moov
+        try content.write(to: mp4)
+        try fm.setAttributes([.creationDate: baseDate, .modificationDate: baseDate], ofItemAtPath: mp4.path)
+        try fm.setAttributes([.posixPermissions: 0o444], ofItemAtPath: mp4.path)
+        defer {
+            try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: mp4.path)
+            try? fm.removeItem(at: dir)
+        }
+
+        let shiftSeconds: TimeInterval = 3600
+        let outcome = try VideoTimestampWriter.shift(fileAt: mp4, by: shiftSeconds)
+        #expect(outcome == .patchedContainerAndFileDates)
+
+        let afterData = try Data(contentsOf: mp4)
+        #expect(afterData.count == content.count)
+        let expectedQT = qtBase + UInt32(shiftSeconds)
+        #expect(afterData.range(of: be32(expectedQT)) != nil)
+        #expect(afterData.range(of: be32(qtBase)) == nil)
+
+        let attrs = try fm.attributesOfItem(atPath: mp4.path)
+        let expectedDate = baseDate.addingTimeInterval(shiftSeconds)
+        #expect(attrs[.creationDate] as? Date == expectedDate)
+        #expect(attrs[.modificationDate] as? Date == expectedDate)
+    }
 }

@@ -1,6 +1,20 @@
 import Foundation
 import ImageIO
 
+/// Ensures a copied destination file is owner-writable before in-place metadata patching.
+/// In-camera protected shots often carry read-only POSIX permissions (`0444`) or the BSD
+/// immutable flag preserved by `FileManager.copyItem`.
+func ensureOwnerWritable(_ url: URL) {
+    let fm = FileManager.default
+    guard let attrs = try? fm.attributesOfItem(atPath: url.path) else { return }
+    if (attrs[.immutable] as? Bool) == true {
+        try? fm.setAttributes([.immutable: false], ofItemAtPath: url.path)
+    }
+    if let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue, (perms & 0o200) == 0 {
+        try? fm.setAttributes([.posixPermissions: perms | 0o200], ofItemAtPath: url.path)
+    }
+}
+
 public enum TimeShiftOutcome: Equatable, Sendable { case patchedInPlace, wroteXMPSidecar(URL) }
 public enum TimeShiftError: Error, Equatable { case unreadable, noDateTags, sidecarExists }
 
@@ -40,6 +54,7 @@ public enum TimestampWriter {
     /// Overwrites only the changed byte ranges so the file keeps its identity and size.
     private static func writeInPlace(_ bytes: [UInt8], original: Data, to url: URL) throws {
         guard bytes.count == original.count else { throw TimeShiftError.unreadable }
+        ensureOwnerWritable(url)
         let handle = try FileHandle(forWritingTo: url)
         defer { try? handle.close() }
         let orig = [UInt8](original)
@@ -313,6 +328,7 @@ public enum VideoTimestampWriter {
             updates[.modificationDate] = modified.addingTimeInterval(offset)
         }
 
+        ensureOwnerWritable(url)
         let patchedAtoms = (try? patchISOBMFF(fileAt: url, by: offset)) ?? 0
 
         // Apply shifted creation & modification dates so Finder and editors stay consistent.
