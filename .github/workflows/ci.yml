@@ -14,7 +14,7 @@ concurrency:
 jobs:
   build-and-test:
     name: Build, Test & Package DMG (macOS)
-    runs-on: macos-15
+    runs-on: macos-latest
 
     steps:
       - name: Checkout repository
